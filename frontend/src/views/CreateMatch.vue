@@ -30,11 +30,18 @@
               >
             </div>
             <div v-else>
-              <select id="match-activity" v-model="formData.activity_id" class="input" required name="activity">
+              <select id="match-activity" v-model="formData.activity_id" class="input activity-select" required name="activity">
                 <option value="">請選擇活動</option>
-                <option v-for="activity in activities" :key="activity.id" :value="String(activity.id)">
-                  {{ activity.title }} - {{ activity.location_name || '未知地點' }}
-                </option>
+                <optgroup v-for="group in activityGroups" :key="group.brand" :label="group.label" :data-brand="group.brand">
+                  <legend>{{ group.label }}</legend>
+                  <option v-for="activity in group.activities" :key="activity.id" :value="String(activity.id)">
+                    <span class="activity-option-label">
+                      <strong class="activity-option-name"><span v-for="(part, index) in activity.nameParts" :key="index" :class="part.style">{{ part.text }}</span></strong>
+                      <span v-if="activity.offer" class="activity-option-offer"> · {{ activity.offer }}</span>
+                      <span class="activity-option-location"> · {{ activity.location }}</span>
+                    </span>
+                  </option>
+                </optgroup>
               </select>
               <p class="text-sm text-gray-500 mt-1">如果沒有適合的活動，請先聯繫管理員創建。</p>
             </div>
@@ -148,7 +155,9 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { format } from 'date-fns';
-import ApiService from '@/services/api';
+import { splitActivityProductName } from '@/lib/activityProductKeywords';
+import { groupRecurringActivities, readPromotionMetadata } from '@/lib/recurringActivities';
+import ApiService, { type Activity } from '@/services/api';
 import { useToast } from 'vue-toastification';
 import Navigation from '@/components/Navigation.vue';
 
@@ -156,7 +165,37 @@ const router = useRouter();
 const route = useRoute();
 const toast = useToast();
 
-const activities = ref<any[]>([]);
+const activities = ref<Activity[]>([]);
+type ActivityOption = { id: number; nameParts: { text: string; style?: string }[]; offer: string; location: string };
+const activityGroups = computed(() => {
+  const groups = {
+    '7-11': { brand: '7-11', label: '7-ELEVEN', activities: [] as ActivityOption[] },
+    familymart: { brand: 'familymart', label: '全家', activities: [] as ActivityOption[] },
+    other: { brand: 'other', label: '其他活動', activities: [] as ActivityOption[] },
+  };
+
+  for (const activity of activities.value) {
+    const brand = activity.store_brand;
+    const key = brand === '7-11' || brand === 'familymart' ? brand : 'other';
+    const brandPrefix = `[${key}] `;
+    const title = key !== 'other' && activity.title.startsWith(brandPrefix)
+      ? activity.title.slice(brandPrefix.length)
+      : activity.title;
+    const bundle = brand ? title.match(/^(.+?)\s*(\d+\s*杯\s*送\s*\d+\s*杯)$/u) : null;
+    const dealType = readPromotionMetadata(activity.metadata)?.deal_type;
+    const deal = typeof dealType === 'string' ? dealType.trim() : '';
+    const offer = [...new Set([bundle?.[2], deal].filter(Boolean))].join(' · ');
+    const name = bundle?.[1] || title;
+    groups[key].activities.push({
+      id: activity.id,
+      nameParts: brand ? splitActivityProductName(name) : [{ text: name }],
+      offer,
+      location: activity.location_name || '未知地點',
+    });
+  }
+
+  return Object.values(groups).filter((group) => group.activities.length > 0);
+});
 const isLoading = ref(false);
 const isSubmitting = ref(false);
 const errorMessage = ref('');
@@ -191,13 +230,18 @@ const loadActivities = async () => {
   try {
     isLoading.value = true;
     const response = await ApiService.getActivities(true);
-    activities.value = Array.isArray(response.data?.data) ? response.data.data : [];
-    // 從 query param 預選活動
+    const list = Array.isArray(response.data?.data) ? response.data.data : [];
+    const grouped = groupRecurringActivities(list);
+    activities.value = grouped.items.map(({ activity }) => activity);
+
     const preselectedId = route.query.activity_id;
-    if (typeof preselectedId === 'string' && activities.value.some((activity) => String(activity.id) === preselectedId)) {
-      formData.value.activity_id = preselectedId;
-    } else if (typeof preselectedId === 'string') {
-      errorMessage.value = '這項優惠目前無法開團，請選擇其他活動。';
+    if (typeof preselectedId === 'string') {
+      const preselected = grouped.findById(preselectedId);
+      if (preselected) {
+        formData.value.activity_id = String(preselected.id);
+      } else {
+        errorMessage.value = '這項優惠目前無法開團，請選擇其他活動。';
+      }
     }
   } catch (error) {
     console.error('載入活動失敗:', error);
@@ -256,3 +300,73 @@ onMounted(() => {
   loadActivities();
 });
 </script>
+
+<style scoped>
+@supports selector(::picker(select)) {
+  .activity-select,
+  .activity-select::picker(select) {
+    appearance: base-select;
+  }
+
+  .activity-select::picker(select) {
+    @apply rounded-xl border border-gray-200 bg-white p-1 shadow-lg;
+    inline-size: anchor-size(width);
+    max-block-size: min(24rem, 55dvh);
+    overflow: auto;
+  }
+
+  .activity-select legend {
+    @apply block w-full rounded-md bg-slate-100 px-3 py-1.5 text-sm font-bold text-slate-700;
+  }
+
+  .activity-select [data-brand='7-11'] legend {
+    @apply bg-amber-50 text-amber-900;
+  }
+
+  .activity-select [data-brand='familymart'] legend {
+    @apply bg-emerald-50 text-emerald-900;
+  }
+
+  .activity-select option {
+    @apply min-h-11 rounded-md px-3 py-2 font-normal text-gray-900;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .activity-select option:checked {
+    @apply bg-primary-50 font-semibold;
+  }
+
+  .activity-option-label {
+    min-inline-size: 0;
+  }
+
+  .activity-option-name {
+    @apply font-bold text-sky-900;
+  }
+
+  .activity-option-name [class^='keyword-'] {
+    @apply inline-block rounded px-0.5;
+  }
+
+  .keyword-size { @apply bg-sky-100 text-sky-900; }
+  .keyword-temperature { @apply bg-cyan-100 text-cyan-900; }
+  .keyword-feature { @apply bg-amber-100 text-amber-900; }
+  .keyword-type { @apply bg-emerald-100 text-emerald-900; }
+  .keyword-ingredient { @apply bg-purple-100 text-purple-900; }
+  .keyword-sweetness { @apply bg-rose-100 text-rose-900; }
+
+  .activity-option-offer,
+  .activity-option-location {
+    @apply inline-block max-w-full text-sm;
+  }
+
+  .activity-option-offer {
+    @apply font-semibold text-slate-800;
+  }
+
+  .activity-option-location {
+    @apply text-sm font-normal text-slate-600;
+  }
+}
+</style>

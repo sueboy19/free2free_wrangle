@@ -264,6 +264,7 @@
 import { computed, ref, onMounted } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import type { Match } from '@/lib/matches';
+import { groupRecurringActivities } from '@/lib/recurringActivities';
 import { format } from 'date-fns';
 import { zhTW } from 'date-fns/locale';
 import ApiService, { type CoffeePromotion } from '@/services/api';
@@ -279,71 +280,20 @@ const promotionsLoading = ref(true);
 const promotionsError = ref('');
 const visibleOffers = ref(6);
 
-interface PromotionMetadata {
-  product_name?: unknown;
-  source?: unknown;
-  deal_type?: unknown;
-}
-function readPromotionMetadata(metadata: string | null): PromotionMetadata | null {
-  try {
-    return metadata ? JSON.parse(metadata) : null;
-  } catch {
-    return null;
-  }
-}
-
 const promotionDateFormat = new Intl.DateTimeFormat('zh-TW', {
   timeZone: 'Asia/Taipei', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
-const monthlyPattern = /每月\s*([1-9]|[12]\d|3[01])\s*[號号日]/u;
-
-function normalizedText(value: string): string {
-  return value.normalize('NFKC').trim().replace(/\s+/gu, ' ');
-}
-
-function promotionStart(promo: CoffeePromotion): number {
-  const start = Date.parse(promo.promotion_starts_at ?? '');
-  return Number.isFinite(start) ? start : Number.NEGATIVE_INFINITY;
-}
-
-interface DisplayedPromotion extends CoffeePromotion {
-  name: string;
-  schedule: string | null;
-  deadline: string | null;
-}
-
-const displayedPromotions = computed(() => {
-  const cards = new Map<string, DisplayedPromotion>();
-  for (const promo of coffeePromotions.value) {
-    const metadata = readPromotionMetadata(promo.metadata);
-    const name = typeof metadata?.product_name === 'string' && metadata.product_name
-      ? metadata.product_name
-      : promo.title;
-    const recurring = metadata?.source === 'recurring';
-    const normalizedName = normalizedText(name);
-    const monthlyDay = recurring ? normalizedName.match(monthlyPattern)?.[1] : undefined;
-    const dealType = typeof metadata?.deal_type === 'string' ? normalizedText(metadata.deal_type) : '';
-    const key = recurring
-      ? JSON.stringify([promo.store_brand, normalizedName.replace(monthlyPattern, '每月$1號'), dealType])
-      : String(promo.id);
-
-    const existing = cards.get(key);
-    if (existing) {
-      const start = promotionStart(promo);
-      const existingStart = promotionStart(existing);
-      if (start < existingStart || (start === existingStart && promo.id <= existing.id)) continue;
-    }
-
-    const end = promo.promotion_ends_at ? Date.parse(promo.promotion_ends_at) : NaN;
-    cards.set(key, {
-      ...promo,
+const displayedPromotions = computed(() =>
+  groupRecurringActivities(coffeePromotions.value).items.map(({ activity, name, monthlyDay }) => {
+    const end = activity.promotion_ends_at ? Date.parse(activity.promotion_ends_at) : NaN;
+    return {
+      ...activity,
       name,
       schedule: monthlyDay ? `每月 ${monthlyDay} 號` : null,
       deadline: Number.isFinite(end) ? promotionDateFormat.format(end - 1) : null,
-    });
-  }
-  return Array.from(cards.values());
-});
+    };
+  }),
+);
 const visiblePromotions = computed(() => displayedPromotions.value.slice(0, visibleOffers.value));
 
 const loadCoffeePromotions = async () => {

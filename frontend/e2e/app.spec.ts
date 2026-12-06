@@ -85,7 +85,7 @@ test('訪客可重試載入優惠，OAuth 登入後回到原優惠開團', async
   await expect(page.getByLabel('選擇活動')).toHaveValue('901');
 });
 
-test('首頁合併同一個週期優惠並保留起始日最新的開團連結', async ({ page }) => {
+test('建立配對按品牌分組，並預選首頁最新的週期優惠', async ({ page, baseURL }) => {
   const campaign = "Let's Café 咖啡 每月6號好咖日";
   const latestTitle = "Let's Café 咖啡 每月 6 日好咖日";
   const offer = (
@@ -96,23 +96,50 @@ test('首頁合併同一個週期優惠並保留起始日最新的開團連結',
   ) => ({
     id,
     title: productName,
+    target_count: 2,
+    location_name: '便利商店門市',
     store_brand: brand,
     promotion_starts_at: startsAt,
     promotion_ends_at: null,
     metadata: JSON.stringify({ product_name: productName, deal_type: deal, source }),
   });
 
-  await page.route('**/promotions', (route) => route.fulfill({
-    json: { data: [
-      offer(961, campaign, '2026-05-05T16:00:00Z'),
-      offer(962, campaign, '2026-11-05T16:00:00Z'),
-      offer(963, '每月6號燕麥拿鐵優惠', '2026-12-05T16:00:00Z'),
-      offer(964, campaign, '2026-12-05T16:00:00Z', { brand: '7-11' }),
-      offer(965, campaign, '2026-12-05T16:00:00Z', { deal: '買3送3' }),
-      offer(966, '一般美式優惠', '2026-12-05T16:00:00Z', { source: 'cpok' }),
-      offer(967, '一般美式優惠', '2026-12-05T16:00:00Z', { source: 'cpok' }),
-      offer(958, latestTitle, '2026-12-05T16:00:00Z'),
-    ] },
+  const promotions = [
+    offer(961, campaign, '2026-05-05T16:00:00Z'),
+    offer(962, campaign, '2026-11-05T16:00:00Z'),
+    offer(963, '每月6號燕麥拿鐵優惠', '2026-12-05T16:00:00Z'),
+    offer(964, campaign, '2026-12-05T16:00:00Z', { brand: '7-11' }),
+    offer(965, campaign, '2026-12-05T16:00:00Z', { deal: '買3送3' }),
+    offer(966, '一般美式優惠', '2026-12-05T16:00:00Z', { source: 'cpok' }),
+    offer(967, '一般美式優惠', '2026-12-05T16:00:00Z', { source: 'cpok' }),
+    offer(958, latestTitle, '2026-12-05T16:00:00Z'),
+  ];
+  await page.route('**/promotions', (route) => route.fulfill({ json: { data: promotions } }));
+  await page.route('**/activities?*', (route) => {
+    expect(new URL(route.request().url()).searchParams.get('available')).toBe('true');
+    return route.fulfill({
+      json: { data: [
+        ...promotions,
+        offer(980, '[7-11] 精品拿鐵100杯送45杯', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '9,000元(平均63元/件)' }),
+        offer(981, '[7-11] 精品美式100杯送45杯', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '8,000元(平均56元/件)' }),
+        offer(982, '[7-11] 大杯熱精品拿鐵', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '買一送一(55元/杯)' }),
+        offer(983, '[7-11] 精品咖啡', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '滿250元送濾掛咖啡(可累贈)' }),
+        offer(984, '[7-11] 特大杯熱濃萃美式', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '買一送一(33元/杯)' }),
+        offer(985, '[7-11] 大杯熱珍珠歐蕾', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '買一送一(38元/杯)' }),
+        offer(986, '[7-11] 中杯熱厚乳拿鐵', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '買一送一(43元/杯)' }),
+        offer(987, '[familymart] 450毫升冰冷萃燕麥奶拿鐵無糖', '2026-12-05T16:00:00Z', { source: 'cpok' }),
+        offer(988, '[7-11] 冰糖焦糖瑪奇朵 12oz', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok' }),
+        offer(989, '[7-11] 山霧特調 Iced Mocha', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok' }),
+        { id: 990, title: '羽毛球雙打', target_count: 4, location_name: '台北車站' },
+        offer(991, '其他品牌優惠', '2026-12-05T16:00:00Z', { brand: 'other-brand', source: 'cpok' }),
+      ] },
+    });
+  });
+  await page.route('**/auth/google', (route) => route.fulfill({
+    status: 302, headers: { location: baseURL + '/auth/callback?code=test-code' },
+  }));
+  await page.route('**/auth/exchange-code', (route) => route.fulfill({
+    json: { access_token: 'test-token', refresh_token: 'test-refresh', user: { id: 1, name: '測試用戶' } },
   }));
 
   await page.goto('/');
@@ -133,6 +160,89 @@ test('首頁合併同一個週期優惠並保留起始日最新的開團連結',
   await join.click();
   await expect(page.getByRole('heading', { name: '登入買一送一配對' })).toBeVisible();
   expect(new URL(page.url()).searchParams.get('redirect')).toBe('/matches/create?activity_id=958');
+
+  await page.getByRole('button', { name: /Google/ }).click();
+  await expect(page).toHaveURL(/\/matches\/create\?activity_id=958$/);
+  const activities = page.getByLabel('選擇活動');
+  await expect(activities).toHaveValue('958');
+  await expect(activities.locator(':scope > option')).toHaveText('請選擇活動');
+  const groups = await activities.locator('optgroup').evaluateAll((elements) =>
+    elements.map((group) => ({
+      label: group.getAttribute('label'),
+      ids: Array.from(group.querySelectorAll('option'), (option) => option.value),
+    })));
+  expect(groups).toEqual([
+    { label: '7-ELEVEN', ids: ['964', '980', '981', '982', '983', '984', '985', '986', '988', '989'] },
+    { label: '全家', ids: ['958', '963', '965', '966', '967', '987'] },
+    { label: '其他活動', ids: ['990', '991'] },
+  ]);
+  await expect(page.getByText('這項優惠目前無法開團，請選擇其他活動。')).toHaveCount(0);
+
+  await page.goto('/matches/create?activity_id=961');
+  await expect(activities).toHaveValue('958');
+  await page.goto('/matches/create');
+  await expect(activities).toHaveValue('');
+  if (await page.evaluate(() => CSS.supports('appearance: base-select') && CSS.supports('selector(::picker(select))'))) {
+    await activities.click();
+    await expect(activities).toHaveCSS('appearance', 'base-select');
+    const headings = activities.locator('legend');
+    await expect(headings).toHaveText(['7-ELEVEN', '全家', '其他活動']);
+    for (const heading of await headings.all()) {
+      await expect(heading).toBeVisible();
+      await expect(heading).toHaveCSS('font-weight', '700');
+    }
+    const colors = await headings.evaluateAll((labels) => labels.map((label) => getComputedStyle(label).color));
+    expect(new Set(colors).size).toBe(3);
+    const displayedActivities = [
+      ['980', '精品拿鐵', '100杯送45杯 · 9,000元(平均63元/件)', '便利商店門市'],
+      ['981', '精品美式', '100杯送45杯 · 8,000元(平均56元/件)', '便利商店門市'],
+      ['982', '大杯熱精品拿鐵', '買一送一(55元/杯)', '便利商店門市'],
+      ['983', '精品咖啡', '滿250元送濾掛咖啡(可累贈)', '便利商店門市'],
+      ['958', latestTitle, '買6送6', '便利商店門市'],
+      ['965', campaign, '買3送3', '便利商店門市'],
+      ['990', '羽毛球雙打', '', '台北車站'],
+    ];
+    for (const [id, name, offer, location] of displayedActivities) {
+      const option = activities.locator(`option[value="${id}"]`);
+      const product = option.locator('strong');
+      await product.evaluate((node) => node.scrollIntoView({ block: 'nearest' }));
+      await expect(product).toBeInViewport();
+      await expect(product).toHaveText(name);
+      await expect(product).toHaveCSS('font-weight', '700');
+      await expect(product).toHaveCSS('color', 'rgb(12, 74, 110)');
+      await expect(option.locator('.activity-option-location')).toHaveText(`· ${location}`);
+      const offerText = option.locator('.activity-option-offer');
+      if (offer) {
+        await expect(offerText).toHaveText(`· ${offer}`);
+        await expect(offerText).toHaveCSS('font-weight', '600');
+      } else {
+        await expect(offerText).toHaveCount(0);
+      }
+    }
+    const combinations = [
+      ['982', '大杯熱精品拿鐵', ['大杯', '熱', '精品', '拿鐵'], 4],
+      ['984', '特大杯熱濃萃美式', ['特大杯', '熱', '濃萃', '美式'], 4],
+      ['985', '大杯熱珍珠歐蕾', ['大杯', '熱', '珍珠', '歐蕾'], 4],
+      ['986', '中杯熱厚乳拿鐵', ['中杯', '熱', '厚乳', '拿鐵'], 4],
+      ['987', '450毫升冰冷萃燕麥奶拿鐵無糖', ['450毫升', '冰', '冷萃', '燕麥奶', '拿鐵', '無糖'], 6],
+      ['988', '冰糖焦糖瑪奇朵 12oz', ['冰糖', '焦糖', '瑪奇朵', '12oz'], 3],
+      ['989', '山霧特調 Iced Mocha', ['Iced', 'Mocha'], 2],
+    ] as const;
+    for (const [id, name, words, colorCount] of combinations) {
+      const title = activities.locator(`option[value="${id}"] strong`);
+      await title.evaluate((node) => node.scrollIntoView({ block: 'nearest' }));
+      await expect(title).toBeInViewport();
+      await expect(title).toHaveText(name);
+      const keywords = title.locator('[class^="keyword-"]');
+      await expect(keywords).toHaveText([...words]);
+      const backgrounds = await keywords.evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundColor));
+      expect(new Set(backgrounds).size).toBe(colorCount);
+    }
+    await activities.getByRole('option', { name: /羽毛球雙打/ }).click();
+  } else {
+    await activities.selectOption('990');
+  }
+  await expect(activities).toHaveValue('990');
 });
 
 test('配對列表使用 API 篩選、載入下一頁，並直接顯示我的申請狀態', async ({ page }) => {

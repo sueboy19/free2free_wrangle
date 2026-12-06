@@ -30,12 +30,24 @@ apiClient.interceptors.request.use(
   }
 );
 
-export interface CoffeePromotion {
+export interface ActivityIdentity {
   id: number;
   title: string;
+  store_brand?: string | null;
+  metadata?: string | null;
+  promotion_starts_at?: string | null;
+}
+
+export interface Activity extends ActivityIdentity {
+  target_count: number;
+  description?: string | null;
+  location_name?: string | null;
+  location_address?: string | null;
+}
+
+export interface CoffeePromotion extends ActivityIdentity {
   store_brand: string;
   metadata: string | null;
-  promotion_starts_at?: string | null;
   promotion_ends_at: string | null;
 }
 
@@ -97,7 +109,7 @@ export class ApiService {
 
   // 配對活動管理
   static async getActivities(available = false) {
-    return apiClient.get('/activities', { params: available ? { available: true } : undefined });
+    return apiClient.get<{ data: Activity[] }>('/activities', { params: available ? { available: true } : undefined });
   }
 
   static async getActivity(id: number) {
