@@ -29,12 +29,26 @@ test('訪客可重試載入優惠，OAuth 登入後回到原優惠開團', async
   const offer = { id: 901, title: '訪客拿鐵買一送一', store_brand: '7-11',
     promotion_ends_at: '2099-05-08T16:00:00.000Z' };
   const undated = { id: 902, title: '訪客美式優惠', store_brand: 'familymart', promotion_ends_at: null };
+  const recurring = {
+    id: 903,
+    title: '[familymart] 全家好咖日',
+    store_brand: 'familymart',
+    promotion_ends_at: null,
+    metadata: JSON.stringify({ product_name: '全家咖啡每月6號好咖日', source: 'recurring' }),
+  };
+  const anotherRecurring = {
+    id: 904,
+    title: '每月 16 日咖啡優惠',
+    store_brand: '7-11',
+    promotion_ends_at: null,
+    metadata: JSON.stringify({ source: 'recurring' }),
+  };
   let attempts = 0;
   await page.route('**/promotions', (route) => {
     attempts++;
     return attempts === 1
       ? route.fulfill({ status: 503, json: { error: '優惠暫時無法載入', code: 'UPSTREAM_ERROR' } })
-      : route.fulfill({ json: { data: [offer, undated] } });
+      : route.fulfill({ json: { data: [offer, undated, recurring, anotherRecurring] } });
   });
   await page.route('**/auth/google', (route) => route.fulfill({
     status: 302, headers: { location: baseURL + '/auth/callback?code=test-code' },
@@ -56,8 +70,14 @@ test('訪客可重試載入優惠，OAuth 登入後回到原優惠開團', async
   await expect(offers.getByRole('alert')).toHaveText(/優惠暫時無法載入/);
   await page.getByRole('button', { name: '重新載入優惠' }).click();
   const datedCard = offers.getByRole('article', { name: offer.title });
-  await expect(datedCard.getByText(/有效期限/)).toBeVisible();
-  await expect(offers.getByRole('article', { name: undated.title }).getByText('未提供期限')).toBeVisible();
+  await expect(datedCard.getByText(/有效期限\s+5月8日\s+23:59/)).toBeVisible();
+  const undatedCard = offers.getByRole('article', { name: undated.title });
+  await expect(undatedCard.getByText('來源未提供優惠期限', { exact: true })).toBeVisible();
+  const recurringCard = offers.getByRole('article', { name: '全家咖啡每月6號好咖日' });
+  await expect(recurringCard.getByText('每月 6 號', { exact: true })).toBeVisible();
+  await expect(recurringCard.getByText('來源未提供優惠期限', { exact: true })).toHaveCount(0);
+  await expect(offers.getByRole('article', { name: anotherRecurring.title })
+    .getByText('每月 16 號', { exact: true })).toBeVisible();
   await datedCard.getByRole('link', { name: '登入後用這個優惠開團' }).click();
   await expect(page).toHaveURL(/\/login\?redirect=/);
   await page.getByRole('button', { name: /Google/ }).click();

@@ -33,7 +33,7 @@
         <p v-else-if="coffeePromotions.length === 0" class="text-gray-500">目前沒有有效的咖啡優惠。</p>
         <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 sm:gap-5">
           <article
-            v-for="promo in coffeePromotions.slice(0, visibleOffers)"
+            v-for="promo in visiblePromotions"
             :key="promo.id"
             :aria-labelledby="`offer-title-${promo.id}`"
             class="flex min-w-0 flex-col rounded-2xl border border-gray-200 bg-white p-4 sm:p-5"
@@ -47,11 +47,12 @@
               </span>
             </div>
             <h3 :id="`offer-title-${promo.id}`" class="mb-2 break-words text-base font-bold leading-snug text-gray-900">
-              {{ getPromoName(promo) }}
+              {{ promo.name }}
             </h3>
             <p class="mb-4 text-sm text-gray-600">
-              <template v-if="promo.promotion_ends_at">有效期限 {{ promotionEnd(promo.promotion_ends_at) }}</template>
-              <template v-else>未提供期限</template>
+              <span v-if="promo.schedule" class="block">{{ promo.schedule }}</span>
+              <span v-if="promo.deadline" class="block">有效期限 {{ promo.deadline }}</span>
+              <span v-if="!promo.schedule && !promo.deadline">來源未提供優惠期限</span>
             </p>
             <router-link
               :to="`/matches/create?activity_id=${promo.id}`"
@@ -260,7 +261,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { computed, ref, onMounted } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import type { Match } from '@/lib/matches';
 import { format } from 'date-fns';
@@ -278,25 +279,36 @@ const promotionsLoading = ref(true);
 const promotionsError = ref('');
 const visibleOffers = ref(6);
 
-const getPromoName = (promo: { metadata: string | null; title: string }) => {
-  if (promo.metadata) {
-    try {
-      const meta = JSON.parse(promo.metadata);
-      return meta.product_name || promo.title;
-    } catch {
-      return promo.title;
-    }
+function readPromotionMetadata(metadata: string | null): { product_name?: unknown; source?: unknown } | null {
+  try {
+    return metadata ? JSON.parse(metadata) : null;
+  } catch {
+    return null;
   }
-  return promo.title;
-};
+}
 
 const promotionDateFormat = new Intl.DateTimeFormat('zh-TW', {
   timeZone: 'Asia/Taipei', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
-const promotionEnd = (endsAt: string) => {
-  const end = Date.parse(endsAt);
-  return Number.isFinite(end) ? promotionDateFormat.format(end - 1) : '未提供';
-};
+const visiblePromotions = computed(() =>
+  coffeePromotions.value.slice(0, visibleOffers.value).map((promo) => {
+    const metadata = readPromotionMetadata(promo.metadata);
+    const name = typeof metadata?.product_name === 'string' && metadata.product_name
+      ? metadata.product_name
+      : promo.title;
+    // The public API marks recurring offers and includes their schedule in the product name.
+    const monthlyDay = metadata?.source === 'recurring'
+      ? name.normalize('NFKC').match(/每月\s*([1-9]|[12]\d|3[01])\s*[號号日]/u)?.[1]
+      : undefined;
+    const end = promo.promotion_ends_at ? Date.parse(promo.promotion_ends_at) : NaN;
+    return {
+      ...promo,
+      name,
+      schedule: monthlyDay ? `每月 ${monthlyDay} 號` : null,
+      deadline: Number.isFinite(end) ? promotionDateFormat.format(end - 1) : null,
+    };
+  }),
+);
 
 const loadCoffeePromotions = async () => {
   promotionsLoading.value = true;
