@@ -63,7 +63,7 @@
             </router-link>
           </article>
         </div>
-        <button v-if="visibleOffers < coffeePromotions.length" type="button" class="btn-secondary mt-5"
+        <button v-if="visibleOffers < displayedPromotions.length" type="button" class="btn-secondary mt-5"
           @click="visibleOffers += 6">
           顯示更多優惠
         </button>
@@ -266,7 +266,7 @@ import { useAuthStore } from '@/stores/auth';
 import type { Match } from '@/lib/matches';
 import { format } from 'date-fns';
 import { zhTW } from 'date-fns/locale';
-import ApiService from '@/services/api';
+import ApiService, { type CoffeePromotion } from '@/services/api';
 import Navigation from '@/components/Navigation.vue';
 
 const authStore = useAuthStore();
@@ -274,12 +274,17 @@ const featuredMatches = ref<Match[]>([]);
 const matchesLoading = ref(false);
 
 // 咖啡促銷
-const coffeePromotions = ref<Awaited<ReturnType<typeof ApiService.getCoffeePromotions>>['data']['data']>([]);
+const coffeePromotions = ref<CoffeePromotion[]>([]);
 const promotionsLoading = ref(true);
 const promotionsError = ref('');
 const visibleOffers = ref(6);
 
-function readPromotionMetadata(metadata: string | null): { product_name?: unknown; source?: unknown } | null {
+interface PromotionMetadata {
+  product_name?: unknown;
+  source?: unknown;
+  deal_type?: unknown;
+}
+function readPromotionMetadata(metadata: string | null): PromotionMetadata | null {
   try {
     return metadata ? JSON.parse(metadata) : null;
   } catch {
@@ -290,25 +295,56 @@ function readPromotionMetadata(metadata: string | null): { product_name?: unknow
 const promotionDateFormat = new Intl.DateTimeFormat('zh-TW', {
   timeZone: 'Asia/Taipei', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
-const visiblePromotions = computed(() =>
-  coffeePromotions.value.slice(0, visibleOffers.value).map((promo) => {
+const monthlyPattern = /每月\s*([1-9]|[12]\d|3[01])\s*[號号日]/u;
+
+function normalizedText(value: string): string {
+  return value.normalize('NFKC').trim().replace(/\s+/gu, ' ');
+}
+
+function promotionStart(promo: CoffeePromotion): number {
+  const start = Date.parse(promo.promotion_starts_at ?? '');
+  return Number.isFinite(start) ? start : Number.NEGATIVE_INFINITY;
+}
+
+interface DisplayedPromotion extends CoffeePromotion {
+  name: string;
+  schedule: string | null;
+  deadline: string | null;
+}
+
+const displayedPromotions = computed(() => {
+  const cards = new Map<string, DisplayedPromotion>();
+  for (const promo of coffeePromotions.value) {
     const metadata = readPromotionMetadata(promo.metadata);
     const name = typeof metadata?.product_name === 'string' && metadata.product_name
       ? metadata.product_name
       : promo.title;
-    // The public API marks recurring offers and includes their schedule in the product name.
-    const monthlyDay = metadata?.source === 'recurring'
-      ? name.normalize('NFKC').match(/每月\s*([1-9]|[12]\d|3[01])\s*[號号日]/u)?.[1]
-      : undefined;
+    const recurring = metadata?.source === 'recurring';
+    const normalizedName = normalizedText(name);
+    const monthlyDay = recurring ? normalizedName.match(monthlyPattern)?.[1] : undefined;
+    const dealType = typeof metadata?.deal_type === 'string' ? normalizedText(metadata.deal_type) : '';
+    const key = recurring
+      ? JSON.stringify([promo.store_brand, normalizedName.replace(monthlyPattern, '每月$1號'), dealType])
+      : String(promo.id);
+
+    const existing = cards.get(key);
+    if (existing) {
+      const start = promotionStart(promo);
+      const existingStart = promotionStart(existing);
+      if (start < existingStart || (start === existingStart && promo.id <= existing.id)) continue;
+    }
+
     const end = promo.promotion_ends_at ? Date.parse(promo.promotion_ends_at) : NaN;
-    return {
+    cards.set(key, {
       ...promo,
       name,
       schedule: monthlyDay ? `每月 ${monthlyDay} 號` : null,
       deadline: Number.isFinite(end) ? promotionDateFormat.format(end - 1) : null,
-    };
-  }),
-);
+    });
+  }
+  return Array.from(cards.values());
+});
+const visiblePromotions = computed(() => displayedPromotions.value.slice(0, visibleOffers.value));
 
 const loadCoffeePromotions = async () => {
   promotionsLoading.value = true;

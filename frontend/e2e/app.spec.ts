@@ -85,6 +85,56 @@ test('訪客可重試載入優惠，OAuth 登入後回到原優惠開團', async
   await expect(page.getByLabel('選擇活動')).toHaveValue('901');
 });
 
+test('首頁合併同一個週期優惠並保留起始日最新的開團連結', async ({ page }) => {
+  const campaign = "Let's Café 咖啡 每月6號好咖日";
+  const latestTitle = "Let's Café 咖啡 每月 6 日好咖日";
+  const offer = (
+    id: number,
+    productName: string,
+    startsAt: string,
+    { brand = 'familymart', deal = '買6送6', source = 'recurring' } = {},
+  ) => ({
+    id,
+    title: productName,
+    store_brand: brand,
+    promotion_starts_at: startsAt,
+    promotion_ends_at: null,
+    metadata: JSON.stringify({ product_name: productName, deal_type: deal, source }),
+  });
+
+  await page.route('**/promotions', (route) => route.fulfill({
+    json: { data: [
+      offer(961, campaign, '2026-05-05T16:00:00Z'),
+      offer(962, campaign, '2026-11-05T16:00:00Z'),
+      offer(963, '每月6號燕麥拿鐵優惠', '2026-12-05T16:00:00Z'),
+      offer(964, campaign, '2026-12-05T16:00:00Z', { brand: '7-11' }),
+      offer(965, campaign, '2026-12-05T16:00:00Z', { deal: '買3送3' }),
+      offer(966, '一般美式優惠', '2026-12-05T16:00:00Z', { source: 'cpok' }),
+      offer(967, '一般美式優惠', '2026-12-05T16:00:00Z', { source: 'cpok' }),
+      offer(958, latestTitle, '2026-12-05T16:00:00Z'),
+    ] },
+  }));
+
+  await page.goto('/');
+  const offers = page.getByRole('region', { name: '咖啡優惠' });
+  await expect(offers.getByRole('article')).toHaveCount(6);
+  const latestCard = offers.getByRole('article', { name: latestTitle, exact: true });
+  await expect(latestCard.getByText('每月 6 號', { exact: true })).toBeVisible();
+  for (const id of [961, 962]) {
+    await expect(offers.locator(`a[href="/matches/create?activity_id=${id}"]`)).toHaveCount(0);
+  }
+  for (const id of [963, 964, 965, 966, 967]) {
+    await expect(offers.locator(`a[href="/matches/create?activity_id=${id}"]`)).toBeVisible();
+  }
+  await expect(offers.getByRole('button', { name: '顯示更多優惠' })).toHaveCount(0);
+
+  const join = latestCard.getByRole('link', { name: '登入後用這個優惠開團' });
+  await expect(join).toHaveAttribute('href', '/matches/create?activity_id=958');
+  await join.click();
+  await expect(page.getByRole('heading', { name: '登入買一送一配對' })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('redirect')).toBe('/matches/create?activity_id=958');
+});
+
 test('配對列表使用 API 篩選、載入下一頁，並直接顯示我的申請狀態', async ({ page }) => {
   await mockLogin(page, 'participant');
   const listRequests: URLSearchParams[] = [];

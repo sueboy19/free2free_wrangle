@@ -30,11 +30,12 @@ apiClient.interceptors.request.use(
   }
 );
 
-interface CoffeePromotion {
+export interface CoffeePromotion {
   id: number;
   title: string;
   store_brand: string;
   metadata: string | null;
+  promotion_starts_at?: string | null;
   promotion_ends_at: string | null;
 }
 
