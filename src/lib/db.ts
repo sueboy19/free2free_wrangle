@@ -279,7 +279,7 @@ export class DB {
   async listOpenMatches(): Promise<Match[]> {
     const result = await this.db
       .prepare(
-        `SELECT * FROM matches WHERE status = ? AND match_time > datetime('now') ORDER BY match_time ASC`
+        `SELECT * FROM matches WHERE status = ? AND julianday(match_time) > julianday('now') ORDER BY match_time ASC`
       )
       .bind('open')
       .all<Match>();

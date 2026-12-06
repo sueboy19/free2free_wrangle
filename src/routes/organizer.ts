@@ -1,4 +1,7 @@
 import { Hono } from 'hono';
+import { Errors } from '../lib/errors';
+import { readJsonBody } from '../lib/json';
+import { activePromotionSql, CURRENT_UTC, PROMOTION_SNAPSHOT } from '../lib/promotions';
 import { authMiddleware, organizerAuthMiddleware } from '../middleware/auth';
 
 const router = new Hono<{ Bindings: Env }>();
@@ -13,46 +16,75 @@ async function verifyOrganizer(
   const match = await db.prepare('SELECT * FROM matches WHERE id = ?').bind(matchId).first();
 
   if (!match) {
-    throw new Error('配對不存在');
+    throw Errors.notFound('Match', '配對不存在');
   }
 
   // Check if user is the organizer
   if ((match as any).organizer_id !== userId) {
-    throw new Error('只有開局者才能執行此操作');
+    throw Errors.forbidden('只有開局者才能執行此操作');
   }
 }
 
 router.post('/matches', authMiddleware, async (c) => {
   const user = c.get('user' as never);
-  const body = await c.req.json();
-  const { activity_id, match_time } = body;
-
-  if (!activity_id || !match_time) {
-    throw new Error('Missing required fields');
+  const body = await readJsonBody(c.req);
+  const { activity_id, match_time } = body ?? {};
+  if (!Number.isSafeInteger(activity_id) || activity_id < 1) {
+    throw Errors.validation('請選擇有效的活動');
   }
 
-  const result = await c.env.DB.prepare(
-    `INSERT INTO matches (activity_id, organizer_id, match_time, status)
-     VALUES (?, ?, ?, 'open')`
-  )
-    .bind(activity_id, (user as any).id, match_time)
-    .run();
+  const isoDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?$/;
+  if (typeof match_time !== 'string' || !isoDateTime.test(match_time)) {
+    throw Errors.validation('配對時間格式無效');
+  }
 
-  const match = await c.env.DB.prepare('SELECT * FROM matches WHERE id = ?')
-    .bind(result.meta.last_row_id)
+  // Older clients sent Taipei wall time without an offset.
+  const hasOffset = /(?:Z|[+-]\d{2}:\d{2})$/.test(match_time);
+  const timestamp = Date.parse(hasOffset ? match_time : match_time + '+08:00');
+  const date = new Date(match_time.slice(0, 10) + 'T00:00:00Z');
+  if (!Number.isFinite(timestamp) || !Number.isFinite(date.getTime()) ||
+      date.toISOString().slice(0, 10) !== match_time.slice(0, 10) || timestamp <= Date.now()) {
+    throw Errors.validation('配對時間必須是有效的未來時間');
+  }
+
+  const activity = await c.env.DB.prepare('SELECT store_brand FROM activities WHERE id = ?')
+    .bind(activity_id).first<{ store_brand: string | null }>();
+  if (!activity) {
+    throw Errors.notFound('Activity', '活動不存在');
+  }
+
+  const meetingName = typeof body.meeting_name === 'string' ? body.meeting_name.trim() : '';
+  const meetingAddress = typeof body.meeting_address === 'string' ? body.meeting_address.trim() : '';
+  if (meetingName.length > 100 || meetingAddress.length > 200 ||
+      ((activity.store_brand || meetingName || meetingAddress) && (!meetingName || !meetingAddress))) {
+    throw Errors.validation('請填寫門市名稱（最多 100 字）與地址（最多 200 字）');
+  }
+
+  const matchTime = new Date(timestamp).toISOString();
+  const match = await c.env.DB.prepare(
+    `INSERT INTO matches (activity_id, organizer_id, match_time, status, meeting_name, meeting_address, activity_snapshot)
+     SELECT a.id, ?, ?, 'open', ?, ?,
+       CASE WHEN a.store_brand IS NOT NULL THEN ${PROMOTION_SNAPSHOT} END
+     FROM activities a
+     WHERE a.id = ? AND (
+       a.store_brand IS NULL OR ((${activePromotionSql()}) AND (${activePromotionSql('?6')}))
+     )
+     RETURNING id, activity_id, organizer_id, match_time, status, meeting_name, meeting_address`
+  ).bind((user as any).id, matchTime, meetingName || null, meetingAddress || null, activity_id, matchTime)
     .first();
 
+  if (!match) throw Errors.conflict('優惠已失效、尚未開始，或所選見面時間超出優惠有效期間');
   return c.json({ data: match });
 });
 
 router.put('/matches/:id/status', authMiddleware, async (c) => {
   const user = c.get('user' as never);
   const id = parseInt(c.req.param('id'));
-  const body = await c.req.json();
+  const body = await readJsonBody(c.req);
   const { status } = body;
 
   if (!['open', 'completed', 'cancelled'].includes(status)) {
-    throw new Error('Invalid status');
+    throw Errors.validation('Invalid status');
   }
 
   // Verify user is the organizer
@@ -71,59 +103,39 @@ router.post('/matches/:id/join', authMiddleware, async (c) => {
   const matchId = parseInt(matchIdParam);
 
   if (!matchId || isNaN(matchId)) {
-    throw new Error('無效的配對 ID');
+    throw Errors.validation('無效的配對 ID');
   }
 
   const userId = (user as any).id;
 
-  // Check match exists and get details (JOIN with activities to get target_count)
-  const match = await c.env.DB.prepare(
-    `SELECT m.*, a.target_count FROM matches m
-     JOIN activities a ON m.activity_id = a.id
-     WHERE m.id = ?`
-  )
-    .bind(matchId)
-    .first();
-
-  if (!match) {
-    throw new Error('配對不存在');
-  }
-
-  if ((match as any).status !== 'open') {
-    throw new Error('配對未開放，無法參與');
-  }
-
-  if ((match as any).organizer_id === userId) {
-    throw new Error('開局者不能參與自己的配對');
-  }
-
-  // Check if user already participated
-  const existingParticipant = await c.env.DB.prepare(
-    'SELECT * FROM match_participants WHERE match_id = ? AND user_id = ?'
-  )
-    .bind(matchId, userId)
-    .first();
-
-  if (existingParticipant) {
-    throw new Error('您已經參與過此配對');
-  }
-
-  // Note: No capacity check at application stage.
-  // target_count is a guideline; organizer decides final participants during review.
-
-  // Insert participant (no transaction support in D1, but check again to prevent duplicates)
-  const result = await c.env.DB.prepare(
+  const participant = await c.env.DB.prepare(
     `INSERT INTO match_participants (match_id, user_id, status, joined_at)
-       VALUES (?, ?, 'pending', datetime('now'))`
-  )
-    .bind(matchId, userId)
-    .run();
+     SELECT id, ?, 'pending', datetime('now') FROM matches
+     WHERE id = ? AND status = 'open' AND organizer_id <> ?
+       AND match_time > ${CURRENT_UTC}
+     ON CONFLICT (match_id, user_id) DO NOTHING
+     RETURNING *`
+  ).bind(userId, matchId, userId).first();
 
-  const participant = await c.env.DB.prepare('SELECT * FROM match_participants WHERE id = ?')
-    .bind(result.meta.last_row_id)
-    .first();
+  if (participant) {
+    return c.json({ data: participant });
+  }
 
-  return c.json({ data: participant });
+  const match = await c.env.DB.prepare('SELECT organizer_id, status, match_time FROM matches WHERE id = ?')
+    .bind(matchId).first<{ organizer_id: number; status: string; match_time: string }>();
+  if (!match) {
+    throw Errors.notFound('Match', '配對不存在');
+  }
+  if (match.status !== 'open' || Date.parse(match.match_time) <= Date.now()) {
+    throw Errors.conflict('配對未開放，無法參與');
+  }
+  if (match.organizer_id === userId) {
+    throw Errors.forbidden('開局者不能參與自己的配對');
+  }
+
+  const existing = await c.env.DB.prepare('SELECT status FROM match_participants WHERE match_id = ? AND user_id = ?')
+    .bind(matchId, userId).first<{ status: string }>();
+  throw Errors.conflict('您已經參與過此配對', { participation_status: existing?.status ?? null });
 });
 
 router.put('/matches/:matchId/participants/:participantId', organizerAuthMiddleware, async (c) => {
@@ -131,48 +143,39 @@ router.put('/matches/:matchId/participants/:participantId', organizerAuthMiddlew
   const participantId = c.req.param('participantId');
   const matchIdParam = c.req.param('matchId');
   const matchId = parseInt(matchIdParam);
-  const body = await c.req.json();
+  const body = await readJsonBody(c.req);
   const { status } = body;
 
   if (!['approved', 'rejected'].includes(status)) {
-    throw new Error('Invalid status');
+    throw Errors.validation('Invalid status');
   }
 
   // Verify user is the organizer
   await verifyOrganizer(c.env.DB, matchId, (user as any).id);
 
-  // Verify match exists and is still open
-  const match = await c.env.DB.prepare('SELECT * FROM matches WHERE id = ?').bind(matchId).first();
+  const updatedParticipant = await c.env.DB.prepare(
+    `UPDATE match_participants SET status = ?
+     WHERE id = ? AND match_id = ? AND status = 'pending'
+       AND EXISTS (SELECT 1 FROM matches WHERE id = ? AND organizer_id = ? AND status = 'open')
+     RETURNING *`
+  ).bind(status, participantId, matchId, matchId, (user as any).id).first();
 
-  if (!match) {
-    throw new Error('配對不存在');
+  if (!updatedParticipant) {
+    const match = await c.env.DB.prepare('SELECT status FROM matches WHERE id = ?')
+      .bind(matchId).first<{ status: string }>();
+    if (match?.status !== 'open') {
+      throw Errors.conflict('配對已關閉或已完成，無法審核');
+    }
+
+    const application = await c.env.DB.prepare(
+      'SELECT id FROM match_participants WHERE id = ? AND match_id = ?'
+    ).bind(participantId, matchId).first();
+    if (!application) {
+      throw Errors.notFound('Participant', '參與者不存在');
+    }
+
+    throw Errors.conflict('申請狀態已變更，請重新整理');
   }
-
-  if ((match as any).status !== 'open') {
-    throw new Error('配對已關閉或已完成，無法審核');
-  }
-
-  // Verify participant exists
-  const participant = await c.env.DB.prepare(
-    'SELECT * FROM match_participants WHERE id = ? AND match_id = ?'
-  )
-    .bind(participantId, matchId)
-    .first();
-
-  if (!participant) {
-    throw new Error('參與者不存在');
-  }
-
-  // Note: No capacity check during review stage.
-  // Organizer has full control over who gets approved, regardless of target_count.
-
-  await c.env.DB.prepare('UPDATE match_participants SET status = ? WHERE id = ?')
-    .bind(status, participantId)
-    .run();
-
-  const updatedParticipant = await c.env.DB.prepare('SELECT * FROM match_participants WHERE id = ?')
-    .bind(participantId)
-    .first();
 
   return c.json({ data: updatedParticipant });
 });

@@ -8,7 +8,7 @@
       <p class="mt-4 text-gray-600">{{ error ? '' : '登入中，請稍候...' }}</p>
       <p v-if="error" class="mt-2 text-red-600 font-medium">{{ error }}</p>
       <p v-if="error" class="mt-2 text-sm text-gray-500">{{ errorHint }}</p>
-      <router-link v-if="error" to="/login" class="mt-4 btn-primary inline-block">
+      <router-link v-if="error" :to="{ path: '/login', query: { redirect } }" class="mt-4 btn-primary inline-block">
         返回登入
       </router-link>
     </div>
@@ -21,12 +21,14 @@ import { useAuthStore } from '@/stores/auth';
 import { useToast } from 'vue-toastification';
 import { useRouter } from 'vue-router';
 import { apiClient } from '@/services/api';
+import { LOGIN_REDIRECT_KEY, loginRedirect } from '@/lib/loginRedirect';
 import type { User } from '@/stores/auth';
 
 const authStore = useAuthStore();
 const toast = useToast();
 const router = useRouter();
 const error = ref('');
+const redirect = loginRedirect(sessionStorage.getItem(LOGIN_REDIRECT_KEY));
 
 // 根據錯誤訊息提供額外的提示
 const errorHint = computed(() => {
@@ -54,7 +56,7 @@ onMounted(async () => {
 
     // 檢查是否有從後端傳來的錯誤
     if (oauthError) {
-      error.value = decodeURIComponent(oauthError);
+      error.value = oauthError;
       toast.error(error.value);
       return;
     }
@@ -67,13 +69,6 @@ onMounted(async () => {
 
     // 用 code 換取 token
     const response = await apiClient.post('/auth/exchange-code', { code });
-
-    // 檢查 API 回應中的錯誤
-    if (response.data.error) {
-      error.value = response.data.error;
-      toast.error(error.value);
-      return;
-    }
 
     const {
       access_token,
@@ -91,13 +86,11 @@ onMounted(async () => {
 
     toast.success(`歡迎，${userData.name}！`);
 
-    // 跳轉首頁
-    setTimeout(() => {
-      router.push('/');
-    }, 500);
-  } catch (e: any) {
-    console.error('OAuth callback 處理錯誤:', e);
-    const errorMsg = e.response?.data?.error || e.message || '登入失敗，請重試';
+    sessionStorage.removeItem(LOGIN_REDIRECT_KEY);
+    await router.replace(redirect);
+  } catch (errorCause) {
+    console.error('OAuth callback 處理錯誤:', errorCause);
+    const errorMsg = errorCause instanceof Error ? errorCause.message : '登入失敗，請重試';
     error.value = errorMsg;
     toast.error(errorMsg);
   }

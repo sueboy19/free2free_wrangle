@@ -268,6 +268,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
+import { LOGIN_REDIRECT_KEY, loginRedirect } from '@/lib/loginRedirect';
 import { useAuthStore } from '@/stores/auth';
 import { useToast } from 'vue-toastification';
 
@@ -289,6 +290,7 @@ const loginWithProvider = async (provider: 'facebook' | 'google' | 'line') => {
     isLoading.value = true;
     errorMessage.value = '';
 
+    sessionStorage.setItem(LOGIN_REDIRECT_KEY, loginRedirect(router.currentRoute.value.query.redirect));
     await authStore.login(provider);
 
     // authStore.login 會執行 window.location.href 重定向，不需要 router.push
@@ -312,8 +314,8 @@ const mockLoginUser1 = async () => {
       email: 'test_user_1@example.com',
     });
 
-    const redirectPath = (router.currentRoute.value.query.redirect as string) || '/';
-    router.push(redirectPath);
+    sessionStorage.removeItem(LOGIN_REDIRECT_KEY);
+    await router.push(loginRedirect(router.currentRoute.value.query.redirect));
   } catch (error) {
     console.error('Mock 登入失敗:', error);
     errorMessage.value = error instanceof Error ? error.message : '登入失敗，請重試';
@@ -333,8 +335,8 @@ const mockLoginUser2 = async () => {
       email: 'test_user_2@example.com',
     });
 
-    const redirectPath = (router.currentRoute.value.query.redirect as string) || '/';
-    router.push(redirectPath);
+    sessionStorage.removeItem(LOGIN_REDIRECT_KEY);
+    await router.push(loginRedirect(router.currentRoute.value.query.redirect));
   } catch (error) {
     console.error('Mock 登入失敗:', error);
     errorMessage.value = error instanceof Error ? error.message : '登入失敗，請重試';

@@ -1,0 +1,220 @@
+import { env } from 'cloudflare:test';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import app from '../../src/index';
+import { JWTManager } from '../../src/lib/jwt';
+import type { User } from '../../src/types';
+import baseSchema from '../../migrations/0001_initial.sql?raw';
+import promotionSchema from '../../migrations/0005_add_promotion_fields.sql?raw';
+import meetingSchema from '../../migrations/0006_match_meeting_details_and_unique_participants.sql?raw';
+import lifecycleSchema from '../../migrations/0007_promotion_lifecycle.sql?raw';
+
+const secret = 'local-integration-test-secret-32-characters';
+const bindings = { ...env, JWT_SECRET: secret };
+const matchTime = '2099-05-08T20:30:00+08:00';
+let organizer: string;
+let applicant: string;
+
+async function applySql(sql: string) {
+  const statements = sql.replace(/^--.*$/gm, '').split(';').map((part) => part.trim()).filter(Boolean);
+  await env.DB.batch(statements.map((statement) => env.DB.prepare(statement)));
+}
+
+function request(path: string, token?: string, method = 'GET', body?: object) {
+  const headers = new Headers();
+  if (token) headers.set('Authorization', 'Bearer ' + token);
+  if (body) headers.set('Content-Type', 'application/json');
+  return app.request(path, { method, headers, body: body && JSON.stringify(body) }, bindings);
+}
+
+describe('Coffee match workflow', () => {
+  beforeAll(async () => {
+    await applySql(baseSchema);
+    await applySql(promotionSchema);
+    await applySql(`
+      INSERT INTO users (id, social_id, social_provider, name, email, is_admin)
+      VALUES (1, 'a', 'facebook', '主辦人', 'a@example.test', 1),
+             (2, 'b', 'facebook', '申請者', 'b@example.test', 0);
+      INSERT INTO locations (id, name, address, latitude, longitude)
+      VALUES (1, '通用門市', '全台門市', 0, 0);
+      INSERT INTO activities (id, title, target_count, location_id, created_by, store_brand, metadata)
+      VALUES (1, '咖啡買一送一', 2, 1, 1, '7-11', '{"external_id":501}'),
+             (9, '重複的舊優惠', 2, 1, 1, '7-11', '{"external_id":501}');
+      INSERT INTO matches (id, activity_id, organizer_id, match_time)
+      VALUES (1, 1, 1, '2099-05-08T20:30'), (2, 1, 1, '2099-05-08T12:30:00Z');
+      INSERT INTO match_participants (match_id, user_id, status, joined_at)
+      VALUES (1, 2, 'approved', '2026-01-01'), (1, 2, 'pending', '2026-01-02');
+    `);
+    await applySql(meetingSchema);
+    await applySql(lifecycleSchema);
+
+    const jwt = new JWTManager(secret);
+    const [host, guest] = (await env.DB.prepare('SELECT * FROM users ORDER BY id').all<User>()).results;
+    organizer = await jwt.generateAccessToken(host);
+    applicant = await jwt.generateAccessToken(guest);
+  });
+
+  it('normalizes legacy Taipei and UTC timestamps and preserves approved duplicate applications', async () => {
+    const matches = await env.DB.prepare('SELECT match_time FROM matches WHERE id IN (1, 2) ORDER BY id').all();
+    expect(matches.results.map((row) => row.match_time)).toEqual([
+      '2099-05-08T12:30:00.000Z', '2099-05-08T12:30:00.000Z',
+    ]);
+    const applications = await env.DB.prepare('SELECT status FROM match_participants WHERE match_id = 1').all();
+    expect(applications.results).toEqual([{ status: 'approved' }]);
+  });
+
+  it('rejects nonexistent activities, invalid calendar dates, past times and missing coffee meeting details', async () => {
+    for (const [body, status] of [
+      [{ activity_id: 99, match_time: matchTime }, 404],
+      [{ activity_id: 1, match_time: '2099-02-30T20:30:00+08:00' }, 400],
+      [{ activity_id: 1, match_time: '2020-01-01T00:00:00Z' }, 400],
+      [{ activity_id: 1, match_time: matchTime }, 400],
+    ] as const) {
+      expect((await request('/matches', organizer, 'POST', body)).status).toBe(status);
+    }
+  });
+
+  it('keeps one application, protects participant data and shows the meeting to approved applicants', async () => {
+    const created = await request('/matches', organizer, 'POST', {
+      activity_id: 1, match_time: matchTime, meeting_name: '台北測試門市', meeting_address: '台北市測試路 1 號',
+    });
+    expect(created.status).toBe(200);
+    const { data: match } = await created.json<{ data: { id: number; match_time: string } }>();
+    expect(match.match_time).toBe('2099-05-08T12:30:00.000Z');
+    const path = '/matches/' + match.id;
+
+    const joins = await Promise.all([
+      request(path + '/join', applicant, 'POST'), request(path + '/join', applicant, 'POST'),
+    ]);
+    expect(joins.map((response) => response.status).sort()).toEqual([200, 409]);
+    const { data: application } = await joins.find((response) => response.ok)!.json<{ data: { id: number } }>();
+
+    expect((await request(path + '/participants')).status).toBe(401);
+    expect((await request(path + '/participants', applicant)).status).toBe(403);
+    const roster = await (await request(path + '/participants', organizer)).json();
+    expect(roster).toMatchObject({ data: [{ id: application.id, status: 'pending', user: { name: '申請者' } }] });
+    expect(JSON.stringify(roster)).not.toContain('b@example.test');
+
+    const queued = await request(path, applicant);
+    expect(await queued.json()).toMatchObject({ data: { participation_status: 'pending', meeting_address: null } });
+
+    const reviewPath = path + '/participants/' + application.id;
+    expect((await request(reviewPath, organizer, 'PUT', { status: 'approved' })).status).toBe(200);
+    expect((await request(reviewPath, organizer, 'PUT', { status: 'rejected' })).status).toBe(409);
+    const approved = await request(path, applicant);
+    expect(await approved.json()).toMatchObject({ data: {
+      participation_status: 'approved', meeting_name: '台北測試門市', meeting_address: '台北市測試路 1 號',
+    } });
+    expect(await (await request(path)).json()).toMatchObject({ data: { meeting_address: null } });
+
+    await request(path + '/status', organizer, 'PUT', { status: 'cancelled' });
+    const history = await request('/user/matches?status=all', applicant);
+    expect(await history.json()).toMatchObject({ data: expect.arrayContaining([
+      expect.objectContaining({ id: match.id, status: 'cancelled', participation_status: 'approved' }),
+    ]) });
+  });
+  it('filters and paginates by Taipei day and stable time/id, including only the current viewer’s status', async () => {
+    await applySql(`
+      INSERT INTO locations (id, name, address, latitude, longitude)
+        VALUES (2, '另一地點', '測試地址', 0, 0);
+      INSERT INTO activities (id, title, target_count, location_id, created_by, description)
+        VALUES (2, '其他活動', 4, 2, 1, '咖啡買一送一');
+      INSERT INTO matches (id, activity_id, organizer_id, match_time) VALUES
+        (3, 1, 1, '2099-05-07T15:59:00.000Z'),
+        (4, 1, 1, '2099-05-08T16:00:00.000Z'),
+        (5, 2, 1, '2099-05-08T12:30:00.000Z');
+    `);
+
+    const filters = new URLSearchParams({ q: '咖啡', location_id: '1', date: '2099-05-08', limit: '1' });
+    const path = '/matches?' + filters;
+    const response = await request(path, applicant);
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+    const first = await response.json<{ data: { id: number; participation_status: string | null }[]; next_cursor: string }>();
+    expect(first.data).toMatchObject([{ id: 1, participation_status: 'approved' }]);
+    expect(first.next_cursor).toBeTruthy();
+
+    const next = await request(path + '&cursor=' + encodeURIComponent(first.next_cursor), applicant);
+    expect(await next.json()).toMatchObject({ data: [{ id: 2, participation_status: null }], next_cursor: null });
+    expect(await (await request(path)).json()).toMatchObject({ data: [{ id: 1, participation_status: null }] });
+    expect(await (await request('/matches?q=%25')).json()).toMatchObject({ data: [] });
+  });
+
+  it('returns HTTP errors with a stable code and a readable message', async () => {
+    for (const query of ['limit=-1', 'limit=101', 'date=2099-02-30', 'cursor=invalid', 'location_id=1.5']) {
+      const response = await request('/matches?' + query);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'VALIDATION_ERROR', error: expect.any(String) });
+    }
+
+    const malformed = await app.request('/matches', {
+      method: 'POST', body: '{', headers: { Authorization: 'Bearer ' + organizer, 'Content-Type': 'application/json' },
+    }, bindings);
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toMatchObject({ code: 'VALIDATION_ERROR' });
+
+    const missing = await request('/not-a-route');
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('syncs every feed page, updates by ID, protects history, and unpublishes expired or removed offers', async () => {
+    const offer = (id: number, product_name: string, dateFields = {}) => ({
+      id, product_name, deal_type: '買一送一', start_date: '2020-01-01',
+      end_date: '2099-05-08', status: 'active', source: 'cpok', ...dateFields,
+    });
+    const page = (offset: number, total: number, ...items: ReturnType<typeof offer>[]) => Response.json({
+      offset, limit: items.length, total, data: { '7-11': { coffee: { label: '咖啡', items } } },
+    });
+    const feed = vi.spyOn(globalThis, 'fetch');
+    try {
+      feed.mockResolvedValueOnce(page(0, 4, offer(501, '拿鐵買一送一')))
+        .mockResolvedValueOnce(page(1, 4, offer(502, '拿鐵買一送一'),
+          offer(503, '過期優惠', { end_date: '2020-01-02' }),
+          offer(504, '尚未開始', { start_date: '2099-05-08' })));
+
+      const sync = await request('/admin/import-coffee-promotions', organizer, 'POST');
+      expect(sync.status).toBe(200);
+      expect(await sync.json()).toEqual({ data: { total: 4, created: 3, updated: 1, skipped: 0 } });
+      expect(new URL(String(feed.mock.calls[1][0])).searchParams.get('offset')).toBe('1');
+
+      const publicOffers = await request('/promotions');
+      const catalog = await publicOffers.json<{ data: { id: number; title: string; promotion_ends_at: string }[] }>();
+      expect(catalog.data).toHaveLength(2);
+      expect(catalog.data).toContainEqual(expect.objectContaining({
+        id: 1, title: '[7-11] 拿鐵買一送一', promotion_ends_at: '2099-05-08T16:00:00.000Z',
+      }));
+      expect(await (await request('/matches/1')).json()).toMatchObject({
+        data: { activity: { title: '咖啡買一送一' } },
+      });
+
+      const venue = { activity_id: 1, meeting_name: '測試門市', meeting_address: '測試路 1 號' };
+      const created = await request('/matches', organizer, 'POST', { ...venue, match_time: matchTime });
+      expect(created.status).toBe(200);
+      const { data: match } = await created.json<{ data: { id: number } }>();
+      const outOfWindow = await request('/matches', organizer, 'POST', { ...venue, match_time: '2099-05-09T00:00:00+08:00' });
+      expect(outOfWindow.status).toBe(409);
+
+      feed.mockResolvedValueOnce(page(0, 2, offer(501, '新版拿鐵買一送一')))
+        .mockResolvedValueOnce(new Response(null, { status: 503 }));
+      const partial = await request('/admin/import-coffee-promotions', organizer, 'POST');
+      expect(partial.status).toBe(502);
+      expect(await partial.json()).toMatchObject({ code: 'UPSTREAM_ERROR' });
+      expect(await (await request('/promotions')).json()).toEqual(catalog);
+
+      feed.mockResolvedValueOnce(page(0, 1, offer(501, '新版拿鐵買一送一')));
+      expect((await request('/admin/import-coffee-promotions', organizer, 'POST')).status).toBe(200);
+
+      const available = await (await request('/activities?available=true')).json<{ data: { id: number; title: string }[] }>();
+      expect(available.data).toMatchObject([{ id: 1, title: '[7-11] 新版拿鐵買一送一' }]);
+      expect(await (await request('/matches/' + match.id)).json()).toMatchObject({
+        data: { activity: { title: '[7-11] 拿鐵買一送一', promotion_ends_at: '2099-05-08T16:00:00.000Z' } },
+      });
+
+      const removed = catalog.data.find((activity) => activity.id !== 1)!;
+      const removedMatch = await request('/matches', organizer, 'POST', { ...venue, activity_id: removed.id, match_time: matchTime });
+      expect(removedMatch.status).toBe(409);
+      expect(await removedMatch.json()).toMatchObject({ code: 'CONFLICT' });
+    } finally {
+      feed.mockRestore();
+    }
+  });
+});

@@ -18,7 +18,7 @@ export async function mockLogin(page, userType: 'organizer' | 'participant') {
   await page.waitForTimeout(1000); // 等待歡迎提示
 
   // 確認登入成功
-  const welcomeMessage = await page.getByRole('heading', { level: 2 }).first().textContent();
+  const welcomeMessage = await page.getByRole('heading', { level: 1 }).textContent();
   const userName = userType === 'organizer' ? '測試用戶 A (開局者)' : '測試用戶 B (參與者)';
   return welcomeMessage?.includes(userName);
 }
@@ -96,11 +96,8 @@ export async function createMatch(page, activityName: string, date: string) {
 
   // 提交表單
   await page.getByRole('button', { name: '創建配對' }).click();
-  await page.waitForTimeout(1000);
-
-  // 驗證創建成功
-  const successMessage = await page.getByText('配對創建成功').first();
-  return successMessage !== null;
+  await page.waitForURL(/\/matches\/\d+$/);
+  return true;
 }
 
 /**
@@ -123,15 +120,8 @@ export async function joinMatch(page, matchId: string) {
   // 點擊"參與配對"按鈕
   await page.getByRole('button', { name: '參與配對' }).click();
 
-  // 等待成功消息顯示（使用更靈活的匹配）
-  try {
-    await page.waitForSelector('text=成功參與配對', { state: 'visible', timeout: 5000 });
-    return true;
-  } catch {
-    // 如果沒有看到成功消息，檢查是否已經是待審核狀態
-    const isPending = (await page.getByText('待審核').first().count()) > 0;
-    return isPending;
-  }
+  await page.getByRole('status').filter({ hasText: /^待審核$/ }).waitFor({ state: 'visible' });
+  return true;
 }
 
 /**
@@ -144,10 +134,8 @@ export async function getUserMatchStatus(page, matchId: string): Promise<string>
   await page.waitForLoadState('domcontentloaded');
   await page.waitForTimeout(1000);
 
-  // 檢查參與按鈕上方的狀態文本（"待審核"或"已申請"）
-  const statusSpan = page
-    .locator('span.btn-secondary')
-    .filter({ hasText: /^(待審核|已申請)$/ })
+  const statusSpan = page.getByRole('status')
+    .filter({ hasText: /^(待審核|已接受|未接受|已取消)$/ })
     .first();
 
   if ((await statusSpan.count()) > 0) {

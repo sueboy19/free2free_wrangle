@@ -69,8 +69,8 @@
                 </svg>
               </div>
               <div>
-                <p class="font-semibold text-gray-900">{{ match.activity?.location?.name }}</p>
-                <p class="text-gray-500">{{ match.activity?.location?.address }}</p>
+                <p class="font-semibold text-gray-900">{{ match.meeting_name || match.activity?.location?.name }}</p>
+                <p class="text-gray-500">{{ match.meeting_address || match.activity?.location?.address }}</p>
               </div>
             </div>
 
@@ -123,7 +123,7 @@
         </div>
 
         <!-- 參與者列表 (如果是開局者或參與者) -->
-        <div v-if="isOrganizer || hasOrganizerAccess" class="card">
+        <div v-if="isOrganizer" class="card">
           <h2 class="text-xl font-bold text-gray-900 mb-4">
             {{ isOrganizer ? '參與者管理' : '已申請的參與者' }}
           </h2>
@@ -162,7 +162,6 @@
                 />
                 <div>
                   <p class="font-semibold text-gray-900">{{ participant.user?.name }}</p>
-                  <p class="text-sm text-gray-500">{{ participant.user?.email }}</p>
                 </div>
               </div>
 
@@ -178,27 +177,21 @@
                         : 'badge-danger',
                   ]"
                 >
-                  {{
-                    participant.status === 'pending'
-                      ? '待審核'
-                      : participant.status === 'approved'
-                        ? '已通過'
-                        : '已拒絕'
-                  }}
+                  {{ participationLabel(participant.status, match.status) }}
                 </span>
 
                 <button
-                  v-if="participant.status === 'pending'"
-                  @click="approveParticipant(participant.id)"
-                  :disabled="isProcessing"
+                  v-if="match.status === 'open' && participant.status === 'pending'"
+                  @click="reviewParticipant(participant.id, 'approved')"
+                  :disabled="reviewingParticipants.has(participant.id)"
                   class="px-4 py-2 bg-green-500 hover:bg-green-600 text-white text-sm font-semibold rounded-xl transition-colors disabled:opacity-50"
                 >
                   通過
                 </button>
                 <button
-                  v-if="participant.status === 'pending'"
-                  @click="rejectParticipant(participant.id)"
-                  :disabled="isProcessing"
+                  v-if="match.status === 'open' && participant.status === 'pending'"
+                  @click="reviewParticipant(participant.id, 'rejected')"
+                  :disabled="reviewingParticipants.has(participant.id)"
                   class="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 text-sm font-semibold rounded-xl transition-colors disabled:opacity-50"
                 >
                   拒絕
@@ -209,9 +202,9 @@
         </div>
 
         <!-- 評分功能 (已完成配對) -->
-        <div v-if="match.status === 'completed'" class="card">
+        <div v-if="match.status === 'completed' && match.participation_status === 'approved'" class="card">
           <h2 class="text-xl font-bold text-gray-900 mb-4">配對評分</h2>
-          <div v-if="!isOrganizer && !hasReviewed" class="space-y-4">
+          <div v-if="!hasReviewed" class="space-y-4">
             <p class="text-gray-500 mb-4">請為這次配對體驗評分</p>
             <form @submit.prevent="submitReview">
               <div class="mb-6">
@@ -279,7 +272,7 @@
         <!-- 操作按鈕 -->
         <div class="flex space-x-4">
           <button
-            v-if="!isOrganizer && match.status === 'open' && !hasParticipated"
+            v-if="canJoin"
             @click="joinMatch"
             :disabled="isJoining"
             class="flex-1 btn-accent py-4 text-lg"
@@ -287,57 +280,51 @@
             {{ isJoining ? '加入中...' : '參與配對' }}
           </button>
 
-          <span
-            v-if="!isOrganizer && match.status === 'open' && hasParticipated"
-            class="flex-1 py-4 text-center text-lg font-semibold rounded-full"
-            :class="{
-              'bg-yellow-50 text-yellow-600':
-                participants.find((p: any) => p.user_id === authStore.user?.id)?.status ===
-                'pending',
-              'bg-green-50 text-green-600':
-                participants.find((p: any) => p.user_id === authStore.user?.id)?.status ===
-                'approved',
-            }"
+          <p
+            v-if="applicationLabel"
+            class="flex-1 py-4 text-center text-lg font-semibold rounded-full bg-primary-50 text-primary-700"
+            role="status"
           >
-            {{
-              participants.find((p: any) => p.user_id === authStore.user?.id)?.status === 'pending'
-                ? '待審核'
-                : '已申請'
-            }}
-          </span>
+            {{ applicationLabel }}
+          </p>
 
           <router-link to="/matches" class="flex-1 btn-secondary text-center py-4 text-lg">
             返回配對列表
           </router-link>
         </div>
       </div>
+      <div v-else-if="loadError" class="py-12 text-center" role="alert">
+        <p class="mb-4 text-red-600">{{ loadError }}</p>
+        <router-link to="/matches" class="btn-secondary">返回配對列表</router-link>
+      </div>
     </main>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { ref, computed, watch } from 'vue';
+import { participationLabel } from '@/lib/participation';
+import { useRoute } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
-import ApiService from '@/services/api';
+import ApiService, { ApiError } from '@/services/api';
 import { useToast } from 'vue-toastification';
 import { format } from 'date-fns';
 import { zhTW } from 'date-fns/locale';
 import Navigation from '@/components/Navigation.vue';
 
 const route = useRoute();
-const router = useRouter();
 const authStore = useAuthStore();
 const toast = useToast();
 
 const match = ref<any>(null);
 const participants = ref<any[]>([]);
 const isLoading = ref(false);
+const loadError = ref('');
+let currentLoad = 0;
 const isJoining = ref(false);
 const isSubmitting = ref(false);
-const isProcessing = ref(false);
+const reviewingParticipants = ref(new Set<number>());
 const hasReviewed = ref(false);
-const hasOrganizerAccess = ref(false);
 
 const reviewForm = ref({
   score: 0,
@@ -347,14 +334,16 @@ const reviewForm = ref({
 
 // 計算是否為開局者
 const isOrganizer = computed(() => {
-  return match.value?.organizer_id === authStore.user?.id;
+  return !!authStore.user && match.value?.organizer_id === authStore.user.id;
 });
 
-// 檢查當前用戶是否已經參與
-const hasParticipated = computed(() => {
-  if (!authStore.user?.id || !participants.value) return false;
-  return participants.value.some((p: any) => p.user_id === authStore.user?.id);
-});
+const canJoin = computed(() => !!match.value && !isOrganizer.value &&
+  match.value.status === 'open' && !match.value.participation_status &&
+  Date.parse(match.value.match_time) > Date.now());
+
+const applicationLabel = computed(() =>
+  participationLabel(match.value?.participation_status, match.value?.status)
+);
 
 // 格式化日期
 const formatDate = (date: string | number) => {
@@ -372,99 +361,71 @@ const handleImageError = (event: Event) => {
 
 // 載入配對詳情
 const loadMatchDetails = async () => {
+  const matchId = Number(route.params.id);
+  if (!route.params.id) return;
+  const request = ++currentLoad;
+  isLoading.value = true;
+  loadError.value = '';
+  match.value = null;
+  participants.value = [];
+
   try {
-    isLoading.value = true;
-    const matchId = parseInt(route.params.id as string);
+    if (!Number.isSafeInteger(matchId) || matchId < 1) throw new Error('無效的配對 ID');
 
-    if (isNaN(matchId)) {
-      toast.error('無效的配對 ID');
-      router.push('/matches');
-      return;
+    const { data } = await ApiService.getMatchDetails(matchId);
+    if (request !== currentLoad) return;
+    match.value = data.data;
+
+    if (isOrganizer.value) {
+      const { data: roster } = await ApiService.getMatchParticipants(matchId);
+      if (request === currentLoad) participants.value = roster.data;
     }
-
-    // 使用 getMatchDetails API
-    const response = await ApiService.getMatchDetails(matchId);
-    match.value = response.data?.data;
-
-    if (!match.value) {
-      toast.error('配對不存在');
-      router.push('/matches');
-      return;
-    }
-
-    // 載入參與者列表
-    const participantsResponse = await ApiService.getMatchParticipants(matchId);
-    const responseData = participantsResponse.data as any;
-    participants.value = Array.isArray(responseData?.data) ? responseData.data : [];
-
-    // 檢查是否有權限看到所有參與者
-    hasOrganizerAccess.value = responseData?.is_organizer || false;
   } catch (error) {
-    console.error('載入配對詳情失敗:', error);
-    toast.error('載入配對詳情失敗');
+    if (request !== currentLoad) return;
+    loadError.value = error instanceof Error ? error.message : '載入配對詳情失敗';
+    if (match.value) toast.error(loadError.value);
   } finally {
-    isLoading.value = false;
+    if (request === currentLoad) isLoading.value = false;
   }
 };
 
-// 參與配對
 const joinMatch = async () => {
+  if (isJoining.value) return;
+  isJoining.value = true;
+  const currentMatch = match.value;
+
   try {
-    const matchId = parseInt(route.params.id as string);
-
-    if (!matchId || isNaN(matchId)) {
-      toast.error('無效的配對 ID');
-      return;
+    const response = await ApiService.joinMatch(currentMatch.id);
+    currentMatch.participation_status = response.data.data.status;
+    toast.success('已送出申請，等待主辦人審核');
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409) {
+      if (error.participationStatus) currentMatch.participation_status = error.participationStatus;
+      else await loadMatchDetails();
     }
-
-    isJoining.value = true;
-    await ApiService.joinMatch(matchId);
-    toast.success('成功參與配對！');
-    await loadMatchDetails(); // 重新載入
-  } catch (error: any) {
-    console.error('參與配對失敗:', error);
-
-    // 如果錯誤訊息包含「已經參與」，不顯示錯誤，直接重新載入
-    if (error.response?.data?.error?.includes('已經參與') || error.message?.includes('已經參與')) {
-      await loadMatchDetails(); // 重新載入以更新 UI
-      return;
-    }
-
-    toast.error('參與配對失敗');
+    toast.error(error instanceof Error ? error.message : '無法送出申請');
   } finally {
     isJoining.value = false;
   }
 };
 
-// 審核通過參與者
-const approveParticipant = async (participantId: number) => {
-  try {
-    isProcessing.value = true;
-    const matchId = parseInt(route.params.id as string);
-    await ApiService.approveParticipant(matchId, participantId);
-    toast.success('已通過參與者');
-    await loadMatchDetails();
-  } catch (error) {
-    console.error('審核失敗:', error);
-    toast.error('審核失敗');
-  } finally {
-    isProcessing.value = false;
-  }
-};
+const reviewParticipant = async (participantId: number, status: 'approved' | 'rejected') => {
+  if (reviewingParticipants.value.has(participantId)) return;
+  reviewingParticipants.value.add(participantId);
 
-// 審核拒絕參與者
-const rejectParticipant = async (participantId: number) => {
   try {
-    isProcessing.value = true;
-    const matchId = parseInt(route.params.id as string);
-    await ApiService.rejectParticipant(matchId, participantId);
-    toast.success('已拒絕參與者');
-    await loadMatchDetails();
+    const matchId = match.value.id;
+    const response = status === 'approved'
+      ? await ApiService.approveParticipant(matchId, participantId)
+      : await ApiService.rejectParticipant(matchId, participantId);
+    const participant = participants.value.find((item) => item.id === participantId);
+    if (participant) participant.status = response.data.data.status;
+    toast.success(participationLabel(response.data.data.status));
   } catch (error) {
-    console.error('審核失敗:', error);
-    toast.error('審核失敗');
+    if (error instanceof ApiError && error.status === 409) await loadMatchDetails();
+    toast.error(error instanceof Error ? error.message : '無法審核申請');
   } finally {
-    isProcessing.value = false;
+    reviewingParticipants.value.delete(participantId);
   }
 };
 
@@ -479,9 +440,7 @@ const submitReview = async () => {
     }
 
     const matchId = parseInt(route.params.id as string);
-    const revieweeId = isOrganizer.value
-      ? participants.value[0]?.user_id
-      : match.value.organizer_id;
+    const revieweeId = match.value.organizer_id;
 
     await ApiService.createReview(matchId, {
       reviewee_id: revieweeId,
@@ -499,7 +458,5 @@ const submitReview = async () => {
   }
 };
 
-onMounted(() => {
-  loadMatchDetails();
-});
+watch(() => route.params.id, loadMatchDetails, { immediate: true });
 </script>

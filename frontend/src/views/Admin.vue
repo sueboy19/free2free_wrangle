@@ -458,11 +458,11 @@ const importCoffeePromotions = async () => {
     isImporting.value = true;
     const response = await ApiService.importCoffeePromotions();
     const result = response.data?.data;
-    toast.success(`匯入完成！新增 ${result.created} 筆，跳過 ${result.skipped} 筆已存在`);
+    toast.success(`同步完成，新增 ${result.created} 筆、更新 ${result.updated} 筆、略過 ${result.skipped} 筆`);
     await loadActivities();
   } catch (error) {
     console.error('匯入咖啡優惠失敗:', error);
-    toast.error('匯入咖啡優惠失敗');
+    toast.error(error instanceof Error ? error.message : '匯入咖啡優惠失敗');
   } finally {
     isImporting.value = false;
   }

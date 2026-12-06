@@ -209,13 +209,7 @@
                         : 'bg-red-100 text-red-800',
                   ]"
                 >
-                  {{
-                    match.status === 'open'
-                      ? '進行中'
-                      : match.status === 'completed'
-                        ? '已完成'
-                        : '已取消'
-                  }}
+                  {{ participationLabel(match.participation_status, match.status) }}
                 </span>
               </div>
 
@@ -285,7 +279,8 @@
                 <span
                   class="inline-flex px-2 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-800"
                 >
-                  已完成
+                  {{ participationLabel(match.participation_status, match.status) ||
+                    (match.status === 'cancelled' ? '已取消' : '已完成') }}
                 </span>
               </div>
 
@@ -306,22 +301,27 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue';
+import { ref, onMounted, computed } from 'vue';
+import { participationLabel } from '@/lib/participation';
+import type { Match } from '@/lib/matches';
 import { useAuthStore } from '@/stores/auth';
 import ApiService from '@/services/api';
 import { format } from 'date-fns';
 import { zhTW } from 'date-fns/locale';
 import Navigation from '@/components/Navigation.vue';
-import { useRoute } from 'vue-router';
 
 const authStore = useAuthStore();
-const route = useRoute();
 
 const isLoading = ref(false);
 const activeTab = ref('organizing');
-const organizedMatches = ref<any[]>([]);
-const participatingMatches = ref<any[]>([]);
-const pastMatches = ref<any[]>([]);
+const myMatches = ref<Match[]>([]);
+const organizedMatches = computed(() => myMatches.value.filter(
+  (match) => match.status === 'open' && match.organizer_id === authStore.user?.id
+));
+const participatingMatches = computed(() => myMatches.value.filter(
+  (match) => match.status === 'open' && match.participation_status
+));
+const pastMatches = computed(() => myMatches.value.filter((match) => match.status !== 'open'));
 
 // 格式化日期
 const formatDate = (date: string | number) => {
@@ -336,22 +336,8 @@ const loadMatches = async () => {
   try {
     isLoading.value = true;
 
-    const response = await ApiService.getMatches();
-    const allMatches = Array.isArray(response.data?.data) ? response.data.data : [];
-
-    // 分類為我開局的配對
-    organizedMatches.value = allMatches.filter(
-      (match: any) => match.organizer_id === authStore.user?.id
-    );
-
-    // 分類為我參與的配對
-    participatingMatches.value = allMatches.filter(
-      (match: any) => match.organizer_id !== authStore.user?.id
-    );
-
-    // 載入歷史配對
-    const pastResponse = await ApiService.getPastMatches();
-    pastMatches.value = Array.isArray(pastResponse.data?.data) ? pastResponse.data.data : [];
+    const response = await ApiService.getMyMatches();
+    myMatches.value = Array.isArray(response.data?.data) ? response.data.data : [];
   } catch (error) {
     console.error('載入配對失敗:', error);
   } finally {
@@ -363,13 +349,4 @@ onMounted(() => {
   loadMatches();
 });
 
-// 監聽路由變化，重新加載數據
-watch(
-  () => route.path,
-  (newPath) => {
-    if (newPath === '/my-matches') {
-      loadMatches();
-    }
-  }
-);
 </script>

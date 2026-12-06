@@ -1,31 +1,33 @@
 import { Hono } from 'hono';
+import { Errors } from '../lib/errors';
+import { readJsonBody } from '../lib/json';
 import { authMiddleware } from '../middleware/auth';
 
 const router = new Hono<{ Bindings: Env }>();
 
 router.post('/reviews', authMiddleware, async (c) => {
   const user = c.get('user' as never);
-  const body = await c.req.json();
+  const body = await readJsonBody(c.req);
   const { match_id, reviewee_id, score, comment } = body;
 
   if (!match_id || !reviewee_id || score === undefined) {
-    throw new Error('Missing required fields');
+    throw Errors.validation('Missing required fields');
   }
 
   if (score < 1 || score > 5) {
-    throw new Error('Score must be between 1 and 5');
+    throw Errors.validation('Score must be between 1 and 5');
   }
 
   // Verify match exists
   const match = await c.env.DB.prepare('SELECT * FROM matches WHERE id = ?').bind(match_id).first();
 
   if (!match) {
-    throw new Error('配對不存在');
+    throw Errors.notFound('Match', '配對不存在');
   }
 
   // Verify match is completed (can only review completed matches)
   if ((match as any).status !== 'completed') {
-    throw new Error('只能評分已完成的配對');
+    throw Errors.conflict('只能評分已完成的配對');
   }
 
   // Verify reviewer participated in the match
@@ -36,7 +38,7 @@ router.post('/reviews', authMiddleware, async (c) => {
     .first();
 
   if (!reviewerParticipation) {
-    throw new Error('您未參與此配對，無法評分');
+    throw Errors.forbidden('您未參與此配對，無法評分');
   }
 
   // Verify reviewee is also a participant (can only review someone you participated with)
@@ -47,12 +49,12 @@ router.post('/reviews', authMiddleware, async (c) => {
     .first();
 
   if (!revieweeParticipation) {
-    throw new Error('被評分者未參與此配對');
+    throw Errors.validation('被評分者未參與此配對');
   }
 
   // Cannot review yourself
   if (reviewee_id === (user as any).id) {
-    throw new Error('不能評分自己');
+    throw Errors.validation('不能評分自己');
   }
 
   // Check if already reviewed this user for this match
@@ -63,7 +65,7 @@ router.post('/reviews', authMiddleware, async (c) => {
     .first();
 
   if (existingReview) {
-    throw new Error('您已經評分過此用戶');
+    throw Errors.conflict('您已經評分過此用戶');
   }
 
   const result = await c.env.DB.prepare(
@@ -110,11 +112,11 @@ router.get('/reviews', async (c) => {
 router.post('/reviews/:id/like', authMiddleware, async (c) => {
   const user = c.get('user' as never);
   const reviewId = c.req.param('id');
-  const body = await c.req.json();
+  const body = await readJsonBody(c.req);
   const { is_like } = body;
 
   if (typeof is_like !== 'boolean') {
-    throw new Error('is_like must be a boolean');
+    throw Errors.validation('is_like must be a boolean');
   }
 
   const existing = await c.env.DB.prepare(

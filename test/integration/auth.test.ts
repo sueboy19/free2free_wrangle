@@ -1,9 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Hono } from 'hono';
+import app from '../../src/index';
 import type { Env } from '../../src/types';
 
 describe('Authentication Integration', () => {
-  let app: Hono<{ Bindings: Env }>;
   let env: Env;
 
   beforeEach(async () => {
@@ -36,20 +35,21 @@ describe('Authentication Integration', () => {
       CORS_ORIGINS: 'http://localhost:3000',
     };
 
-    app = new Hono<{ Bindings: Env }>();
   });
 
+  it.each(['/auth/instagram', '/auth/instagram/callback?code=code&state=state'])(
+    'rejects Instagram OAuth at %s',
+    async (path) => {
+      const response = await app.request(path, {}, env as never);
+      expect(response.status).toBe(400);
+      expect(response.headers.get('Location')).toBeNull();
+      expect(await response.json()).toEqual({ error: 'Invalid OAuth provider', code: 'VALIDATION_ERROR' });
+    }
+  );
+
   it('should reject unauthenticated request', async () => {
-    app.get('/test-auth', async (c) => {
-      const { authMiddleware } = await import('../../src/middleware/auth');
-      await authMiddleware(c, async () => {
-        const user = c.get('user');
-        return c.json({ user });
-      });
-    });
-
-    const res = await app.request('/test-auth');
-
-    expect(res.status).toBe(500);
+    const response = await app.request('/profile', {}, env as never);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: 'Authentication required', code: 'UNAUTHORIZED' });
   });
 });

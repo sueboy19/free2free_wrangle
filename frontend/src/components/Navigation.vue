@@ -12,7 +12,7 @@
         </div>
 
         <!-- 桌面端導航 -->
-        <div class="hidden md:flex items-center space-x-2">
+        <div v-if="authStore.isAuthenticated" class="hidden md:flex items-center space-x-2">
           <router-link
             to="/matches"
             :class="[currentPath === '/matches' ? 'nav-link-active' : '', 'nav-link']"
@@ -44,11 +44,16 @@
         </div>
 
         <!-- 移動端漢堡選單 -->
-        <div class="md:hidden flex items-center">
+        <div v-if="authStore.isAuthenticated" class="md:hidden flex items-center">
           <button
+            ref="mobileMenuButton"
+            type="button"
             @click="mobileMenuOpen = !mobileMenuOpen"
-            class="text-gray-600 hover:text-primary-600 focus:outline-none p-2 rounded-full hover:bg-primary-50 transition-colors"
+            class="grid h-11 w-11 place-items-center rounded-full text-gray-600 transition-colors hover:bg-primary-50 hover:text-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-700"
             aria-label="選單"
+            aria-controls="mobile-navigation"
+            @keydown.esc="closeMobileMenu"
+            :aria-expanded="mobileMenuOpen"
           >
             <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path
@@ -68,6 +73,9 @@
             </svg>
           </button>
         </div>
+        <div v-if="!authStore.isAuthenticated" class="flex items-center">
+          <router-link to="/login" class="btn-secondary px-4 py-2 text-sm">登入</router-link>
+        </div>
       </div>
 
       <!-- 移動端選單 -->
@@ -79,7 +87,7 @@
         leave-from-class="transform translate-y-0 opacity-100"
         leave-to-class="transform -translate-y-2 opacity-0"
       >
-        <div v-if="mobileMenuOpen" class="md:hidden pb-4">
+        <div v-if="authStore.isAuthenticated" v-show="mobileMenuOpen" id="mobile-navigation" class="md:hidden pb-4" @keydown.esc="closeMobileMenu">
           <div class="space-y-1 bg-white/50 backdrop-blur-lg rounded-2xl p-2 shadow-lg">
             <router-link
               to="/matches"
@@ -152,8 +160,15 @@ const authStore = useAuthStore();
 const route = useRoute();
 
 const mobileMenuOpen = ref(false);
+const mobileMenuButton = ref<HTMLButtonElement | null>(null);
 
 const currentPath = computed(() => route.path);
+
+const closeMobileMenu = () => {
+  if (!mobileMenuOpen.value) return;
+  mobileMenuOpen.value = false;
+  mobileMenuButton.value?.focus();
+};
 
 const handleLogout = () => {
   authStore.logout();

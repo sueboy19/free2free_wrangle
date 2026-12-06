@@ -4,21 +4,24 @@
     <Navigation />
 
     <!-- 主要內容 -->
-    <main class="max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8 page-enter-up">
+    <main class="max-w-7xl mx-auto px-4 py-5 sm:px-6 sm:py-8 lg:px-8 page-enter-up">
       <!-- 頁面標題 -->
-      <div class="mb-8">
+      <div class="mb-5 sm:mb-7">
         <h1 class="text-3xl font-bold text-gray-900 mb-2">配對列表</h1>
-        <p class="text-gray-500 text-lg">瀏覽可參與的配對機會</p>
       </div>
 
       <!-- 搜尋和篩選 -->
-      <div class="card-elevated mb-8">
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div>
-            <label class="label">搜尋</label>
+      <section aria-label="配對篩選"
+        class="mb-5 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
+        <div class="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
+          <div class="col-span-2 min-w-0 md:col-span-1">
+            <label for="match-search" class="label">搜尋</label>
             <div class="relative">
               <input
+                id="match-search"
+                ref="searchInput"
                 v-model="searchQuery"
+                maxlength="120"
                 type="text"
                 class="input pl-10"
                 placeholder="搜尋活動標題或描述"
@@ -38,55 +41,50 @@
               </svg>
             </div>
           </div>
-          <div>
-            <label class="label">地點</label>
-            <select v-model="selectedLocation" class="input">
+          <div class="min-w-0">
+            <label for="match-location" class="label">地點</label>
+            <select id="match-location" v-model="selectedLocation" class="input h-12">
               <option value="">所有地點</option>
               <option
                 v-for="location in availableLocations"
                 :key="location.id"
-                :value="location.id"
+                :value="String(location.id)"
               >
                 {{ location.name }}
               </option>
             </select>
+            <button v-if="locationsFailed" type="button" class="mt-2 text-sm underline" @click="loadLocations">重新載入地點</button>
           </div>
-          <div>
-            <label class="label">日期</label>
-            <input v-model="selectedDate" type="date" class="input" />
-          </div>
-          <div class="flex items-end">
-            <button
-              @click="clearFilters"
-              class="btn-secondary w-full flex items-center justify-center"
-            >
-              <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                />
-              </svg>
-              清除篩選
-            </button>
+          <div class="min-w-0">
+            <label for="match-date" class="label">日期（台灣時間）</label>
+            <input id="match-date" v-model="selectedDate" type="date" class="input h-12 min-w-0 px-2 sm:px-4" />
           </div>
         </div>
-      </div>
+        <div class="mt-3 flex min-h-11 items-center justify-between gap-3">
+          <p role="status" class="text-sm text-gray-600">
+            <span v-if="!isLoading && matches.length">已顯示 {{ matches.length }} 筆配對</span>
+          </p>
+          <button v-if="hasFilters" type="button" @click="clearFilters"
+            class="ml-auto inline-flex min-h-11 shrink-0 items-center rounded-lg px-3 text-sm font-semibold text-primary-800 hover:bg-primary-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-700">
+            清除篩選
+          </button>
+        </div>
+      </section>
 
       <!-- 載入狀態 -->
-      <div v-if="matchesStore.isLoading" class="text-center py-16">
+      <div v-if="isLoading" class="py-12 text-center" role="status">
         <div class="spinner h-12 w-12 mx-auto"></div>
         <p class="text-gray-400 mt-4">載入配對中...</p>
       </div>
 
       <!-- 配對列表 -->
-      <div v-else-if="filteredMatches.length === 0" class="text-center py-16">
+      <div v-else-if="!loadError && matches.length === 0" class="py-10 text-center sm:py-14">
         <div
-          class="w-20 h-20 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4"
+          class="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-gray-100"
         >
           <svg
-            class="w-10 h-10 text-gray-400"
+            class="h-6 w-6 text-gray-500"
+            aria-hidden="true"
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -95,12 +93,13 @@
               stroke-linecap="round"
               stroke-linejoin="round"
               stroke-width="2"
-              d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
             />
           </svg>
         </div>
-        <p class="text-gray-500 text-lg mb-4">暫無可用的配對</p>
-        <router-link to="/matches/create" class="btn-primary inline-flex items-center">
+        <p class="mb-4 text-lg text-gray-600" role="status">{{ hasFilters ? '沒有符合條件的配對' : '暫無可用的配對' }}</p>
+        <button v-if="hasFilters" type="button" class="btn-secondary" @click="clearFilters">查看全部配對</button>
+        <router-link v-else to="/matches/create" class="btn-primary inline-flex items-center">
           <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path
               stroke-linecap="round"
@@ -113,9 +112,9 @@
         </router-link>
       </div>
 
-      <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div v-else-if="matches.length" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         <div
-          v-for="(match, index) in filteredMatches"
+          v-for="(match, index) in matches"
           :key="match.id"
           :class="[
             'card group hover:-translate-y-1',
@@ -235,178 +234,160 @@
               查看詳情
             </router-link>
             <button
-              v-if="!isMyMatch(match) && !matchesStore.hasParticipated(match.id)"
+              v-if="!isMyMatch(match) && !match.participation_status"
               @click="joinMatch(match.id)"
-              :disabled="isJoining"
+              :disabled="joiningMatches.has(match.id)"
               class="flex-1 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white font-semibold py-2.5 rounded-xl text-sm transition-all duration-200 shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {{ isJoining ? '加入中...' : '參與配對' }}
+              {{ joiningMatches.has(match.id) ? '加入中...' : '參與配對' }}
             </button>
             <span
-              v-if="!isMyMatch(match) && matchesStore.hasParticipated(match.id)"
+              v-if="!isMyMatch(match) && match.participation_status"
               class="flex-1 py-2.5 text-center text-sm font-medium rounded-xl"
               :class="{
-                'bg-yellow-50 text-yellow-600': getParticipationLabel(match.id) === '待審核',
-                'bg-green-50 text-green-600': getParticipationLabel(match.id) === '已通過',
-                'bg-red-50 text-red-600': getParticipationLabel(match.id) === '已拒絕',
+                'bg-yellow-50 text-yellow-600': match.participation_status === 'pending',
+                'bg-green-50 text-green-600': match.participation_status === 'approved',
+                'bg-red-50 text-red-600': match.participation_status === 'rejected',
               }"
             >
-              {{ getParticipationLabel(match.id) }}
+              {{ participationLabel(match.participation_status) }}
             </span>
           </div>
         </div>
+      </div>
+      <div v-if="loadError" class="mt-8 text-center" role="alert">
+        <p class="text-red-600">{{ loadError }}</p>
+        <button type="button" class="btn-secondary mt-3" @click="loadPage(matches.length ? nextCursor : null)">
+          重試
+        </button>
+      </div>
+      <div v-else-if="nextCursor" class="mt-8 text-center">
+        <button type="button" class="btn-secondary w-full disabled:cursor-wait disabled:opacity-60 sm:w-auto" :disabled="isLoadingMore" @click="loadPage(nextCursor)">
+          {{ isLoadingMore ? '載入中…' : '載入更多配對' }}
+        </button>
       </div>
     </main>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { participationLabel } from '@/lib/participation';
+import type { Match } from '@/lib/matches';
 import { useAuthStore } from '@/stores/auth';
-import { useMatchesStore, type Match } from '@/stores/matches';
+import ApiService, { ApiError } from '@/services/api';
 import { useToast } from 'vue-toastification';
-import { format } from 'date-fns';
-import { zhTW } from 'date-fns/locale';
 import Navigation from '@/components/Navigation.vue';
 
 const authStore = useAuthStore();
-const matchesStore = useMatchesStore();
 const toast = useToast();
 
-const isJoining = ref(false);
+const matches = ref<Match[]>([]);
+const nextCursor = ref<string | null>(null);
+const isLoading = ref(true);
+const isLoadingMore = ref(false);
+const loadError = ref('');
+const joiningMatches = ref(new Set<number>());
+const availableLocations = ref<{ id: number; name: string }[]>([]);
+const locationsFailed = ref(false);
 const searchQuery = ref('');
+const searchInput = ref<HTMLInputElement | null>(null);
 const selectedLocation = ref('');
 const selectedDate = ref('');
+const keyword = computed(() => searchQuery.value.trim());
+const hasFilters = computed(() => Boolean(keyword.value || selectedLocation.value || selectedDate.value));
+let pendingRequest: AbortController | undefined;
 
-// 判斷是否為自己的配對
-const isMyMatch = (match: Match) => {
-  return match.organizer_id === authStore.user?.id;
-};
+const isMyMatch = (match: Match) => match.organizer_id === authStore.user?.id;
 
-// 篩選後的配對
-const filteredMatches = computed(() => {
-  let filtered = matchesStore.matches;
-
-  // 搜尋篩選
-  if (searchQuery.value) {
-    const query = searchQuery.value.toLowerCase();
-    filtered = filtered.filter(
-      (match: Match) =>
-        match.activity?.title?.toLowerCase().includes(query) ||
-        match.activity?.description?.toLowerCase().includes(query)
-    );
-  }
-
-  // 地點篩選
-  if (selectedLocation.value) {
-    filtered = filtered.filter(
-      (match: Match) => match.activity?.location?.id === parseInt(selectedLocation.value)
-    );
-  }
-
-  // 日期篩選
-  if (selectedDate.value) {
-    const selectedDateTime = new Date(selectedDate.value);
-    filtered = filtered.filter((match: Match) => {
-      const matchDate = new Date(match.match_time);
-      return matchDate.toDateString() === selectedDateTime.toDateString();
-    });
-  }
-
-  return filtered;
+const matchDateFormat = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
+const formatDate = (date: string) => Number.isFinite(Date.parse(date))
+  ? matchDateFormat.format(new Date(date)) : '未設定';
 
-// 可用地點（從當前配對中提取）
-const availableLocations = computed(() => {
-  const locationMap = new Map<number, { id: number; name: string }>();
-
-  matchesStore.matches.forEach((match: Match) => {
-    if (match.activity?.location) {
-      const location = match.activity.location;
-      locationMap.set(location.id, {
-        id: location.id,
-        name: location.name || '未知地點',
-      });
-    }
-  });
-
-  return Array.from(locationMap.values()).sort((a, b) => a.id - b.id);
-});
-
-// 判斷是否為開局者
-const isMatchOrganizer = (matchId: number) => {
-  const match = matchesStore.matches.find((m: Match) => m.id === matchId);
-  return match?.organizer_id === authStore.user?.id;
-};
-
-// 獲取參與狀態標籤
-const getParticipationLabel = (matchId: number) => {
-  const status = matchesStore.getParticipationStatus(matchId);
-  switch (status?.status) {
-    case 'pending':
-      return '待審核';
-    case 'approved':
-      return '已通過';
-    case 'rejected':
-      return '已拒絕';
-    default:
-      return '';
-  }
-};
-
-// 格式化日期
-const formatDate = (date: string | number) => {
-  if (!date) return '未設定';
-  const d = new Date(date);
-  if (isNaN(d.getTime())) return '未設定';
-  return format(d, 'MM月dd日 HH:mm', { locale: zhTW });
-};
-
-// 載入配對列表
-const loadMatches = async () => {
+async function loadLocations() {
+  locationsFailed.value = false;
   try {
-    await matchesStore.fetchMatches();
-
-    // 如果用戶已登入，獲取參與狀態
-    if (authStore.user?.id) {
-      await matchesStore.fetchAllParticipationStatus();
-    }
-  } catch (error) {
-    console.error('載入配對失敗:', error);
-    toast.error('載入配對失敗');
+    const response = await ApiService.getLocations();
+    availableLocations.value = response.data.data;
+  } catch {
+    locationsFailed.value = true;
   }
-};
+}
 
-// 參與配對
-const joinMatch = async (matchId: number) => {
+async function loadPage(cursor: string | null) {
+  pendingRequest?.abort();
+  const request = new AbortController();
+  pendingRequest = request;
+  isLoading.value = cursor === null;
+  isLoadingMore.value = cursor !== null;
+  loadError.value = '';
+
   try {
-    if (!matchId || isNaN(matchId)) {
-      toast.error('無效的配對 ID');
-      return;
-    }
-
-    isJoining.value = true;
-    await matchesStore.joinMatch(matchId);
-    toast.success('成功參與配對！');
-
-    // 重新載入配對列表和參與狀態
-    await loadMatches();
+    const { data } = await ApiService.getMatches({
+      limit: 24,
+      q: keyword.value || undefined,
+      location_id: selectedLocation.value || undefined,
+      date: selectedDate.value || undefined,
+      cursor: cursor ?? undefined,
+    }, request.signal);
+    if (request.signal.aborted) return;
+    matches.value = cursor ? [...matches.value, ...data.data] : data.data;
+    nextCursor.value = data.next_cursor ?? null;
   } catch (error) {
-    console.error('參與配對失敗:', error);
-    toast.error('參與配對失敗，請重試');
+    if (!request.signal.aborted) {
+      loadError.value = error instanceof Error ? error.message : '載入配對失敗';
+    }
   } finally {
-    isJoining.value = false;
+    if (pendingRequest === request) {
+      pendingRequest = undefined;
+      isLoading.value = false;
+      isLoadingMore.value = false;
+    }
   }
-};
+}
 
-// 清除篩選
-const clearFilters = () => {
+async function joinMatch(matchId: number) {
+  if (joiningMatches.value.has(matchId)) return;
+  joiningMatches.value.add(matchId);
+
+  try {
+    const response = await ApiService.joinMatch(matchId);
+    const match = matches.value.find((item) => item.id === matchId);
+    if (match) match.participation_status = response.data.data.status;
+    toast.success('已送出申請，等待主辦人審核');
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409) {
+      const match = matches.value.find((item) => item.id === matchId);
+      if (match && error.participationStatus) match.participation_status = error.participationStatus;
+      else await loadPage(null);
+    }
+    toast.error(error instanceof Error ? error.message : '參與配對失敗，請重試');
+  } finally {
+    joiningMatches.value.delete(matchId);
+  }
+}
+
+function clearFilters() {
   searchQuery.value = '';
   selectedLocation.value = '';
   selectedDate.value = '';
-};
+  searchInput.value?.focus();
+}
 
-onMounted(() => {
-  loadMatches();
-});
+watch([keyword, selectedLocation, selectedDate, () => authStore.user?.id], (_, previous, onCleanup) => {
+  pendingRequest?.abort();
+  pendingRequest = undefined;
+  isLoadingMore.value = false;
+  matches.value = [];
+  nextCursor.value = null;
+  loadError.value = '';
+  isLoading.value = true;
+  const timer = window.setTimeout(() => void loadPage(null), previous.length ? 250 : 0);
+  onCleanup(() => window.clearTimeout(timer));
+}, { immediate: true });
+
+onMounted(loadLocations);
+onBeforeUnmount(() => pendingRequest?.abort());
 </script>

@@ -1,175 +1,75 @@
 <template>
   <div class="min-h-screen">
-    <!-- 導航列 -->
-    <nav class="navbar-glass sticky top-0 z-50">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div class="flex justify-between h-16">
-          <div class="flex items-center">
-            <h1 class="text-xl font-bold text-gradient">買一送一配對</h1>
-          </div>
-
-          <!-- 桌面版導航 -->
-          <div class="hidden md:flex items-center space-x-2" v-if="authStore.isAuthenticated">
-            <router-link to="/matches" class="nav-link">配對列表</router-link>
-            <router-link to="/my-matches" class="nav-link">我的配對</router-link>
-            <router-link to="/profile" class="nav-link">個人資料</router-link>
-            <router-link v-if="authStore.isAdmin" to="/admin" class="nav-link"
-              >管理後台</router-link
-            >
-            <button @click="authStore.logout" class="btn-secondary text-sm py-2 px-4 ml-2">
-              登出
-            </button>
-          </div>
-
-          <!-- 登入按鈕 -->
-          <div class="flex items-center" v-else>
-            <router-link to="/login" class="btn-primary">登入</router-link>
-          </div>
-        </div>
-      </div>
-
-      <!-- 手機版導航 -->
-      <div class="md:hidden border-t border-gray-100" v-if="authStore.isAuthenticated">
-        <div class="px-4 py-3 space-y-1 bg-white/50 backdrop-blur-lg">
-          <router-link
-            to="/matches"
-            class="block px-4 py-2 text-gray-600 hover:text-primary-600 hover:bg-primary-50 rounded-xl transition-colors"
-          >
-            配對列表
-          </router-link>
-          <router-link
-            to="/my-matches"
-            class="block px-4 py-2 text-gray-600 hover:text-primary-600 hover:bg-primary-50 rounded-xl transition-colors"
-          >
-            我的配對
-          </router-link>
-          <router-link
-            to="/profile"
-            class="block px-4 py-2 text-gray-600 hover:text-primary-600 hover:bg-primary-50 rounded-xl transition-colors"
-          >
-            個人資料
-          </router-link>
-          <router-link
-            v-if="authStore.isAdmin"
-            to="/admin"
-            class="block px-4 py-2 text-gray-600 hover:text-primary-600 hover:bg-primary-50 rounded-xl transition-colors"
-          >
-            管理後台
-          </router-link>
-          <button
-            @click="authStore.logout"
-            class="block w-full text-left px-4 py-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors"
-          >
-            登出
-          </button>
-        </div>
-      </div>
-    </nav>
+    <Navigation />
 
     <!-- 主要內容 -->
-    <main class="max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8 page-enter-up">
-      <!-- 未登入狀態 -->
-      <div v-if="!authStore.isAuthenticated" class="text-center py-16">
-        <div class="max-w-2xl mx-auto">
-          <div class="mb-8">
-            <div
-              class="w-24 h-24 bg-gradient-to-br from-primary-400 to-accent-purple rounded-3xl mx-auto mb-6 flex items-center justify-center shadow-glow animate-float"
-            >
-              <svg
-                class="w-12 h-12 text-white"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
-                />
-              </svg>
-            </div>
-            <h2 class="text-4xl font-bold text-gray-900 mb-4 tracking-tight">
-              歡迎來到買一送一配對
-            </h2>
-            <p class="text-xl text-gray-500 mb-8 leading-relaxed">
-              找尋夥伴一起享受買一送一的優惠！<br
-                class="hidden sm:block"
-              />登入後即可開始瀏覽和創建配對。
-            </p>
-          </div>
-          <router-link to="/login" class="btn-accent text-lg px-10 py-4 inline-flex items-center">
-            <span>立即登入</span>
-            <svg class="w-5 h-5 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M13 7l5 5m0 0l-5 5m5-5H6"
-              />
-            </svg>
-          </router-link>
+    <main class="max-w-7xl mx-auto px-4 py-5 sm:px-6 sm:py-8 lg:px-8 page-enter-up">
+      <section v-if="!authStore.isAuthenticated" aria-labelledby="home-title"
+        class="mb-6 rounded-3xl border border-amber-200/70 bg-gradient-to-br from-amber-50 to-white p-6 sm:p-9">
+        <h1 id="home-title" class="text-3xl font-bold leading-tight text-gray-950 sm:text-4xl">
+          找個夥伴，一起喝咖啡
+        </h1>
+        <p class="mt-3 max-w-md text-sm leading-relaxed text-gray-700 sm:text-base">
+          瀏覽便利商店咖啡優惠，選好一筆再登入開團。
+        </p>
+        <a href="#coffee-offers"
+          class="mt-5 inline-flex min-h-11 items-center rounded-full bg-amber-800 px-5 text-sm font-semibold text-white hover:bg-amber-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800">
+          看咖啡優惠
+        </a>
+      </section>
+      <h1 v-else class="mb-5 text-2xl font-bold text-gray-900 sm:text-3xl">
+        歡迎回來，<span class="text-gradient">{{ authStore.user?.name }}</span>！
+      </h1>
+
+      <section id="coffee-offers" aria-labelledby="coffee-offers-title"
+        class="mb-8 scroll-mt-20 rounded-3xl border border-gray-200 bg-white p-4 shadow-soft sm:p-7">
+        <h2 id="coffee-offers-title" class="mb-4 text-2xl font-bold text-gray-900">咖啡優惠</h2>
+
+        <p v-if="promotionsLoading" class="text-gray-500" role="status">載入優惠中…</p>
+        <div v-else-if="promotionsError" role="alert">
+          <p class="text-red-600">{{ promotionsError }}</p>
+          <button type="button" class="btn-secondary mt-2" @click="loadCoffeePromotions">重新載入優惠</button>
         </div>
-      </div>
+        <p v-else-if="coffeePromotions.length === 0" class="text-gray-500">目前沒有有效的咖啡優惠。</p>
+        <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 sm:gap-5">
+          <article
+            v-for="promo in coffeePromotions.slice(0, visibleOffers)"
+            :key="promo.id"
+            :aria-labelledby="`offer-title-${promo.id}`"
+            class="flex min-w-0 flex-col rounded-2xl border border-gray-200 bg-white p-4 sm:p-5"
+          >
+            <div class="mb-2">
+              <span
+                class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
+                :class="promo.store_brand === '7-11' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'"
+              >
+                {{ promo.store_brand === 'familymart' ? '全家' : promo.store_brand }}
+              </span>
+            </div>
+            <h3 :id="`offer-title-${promo.id}`" class="mb-2 break-words text-base font-bold leading-snug text-gray-900">
+              {{ getPromoName(promo) }}
+            </h3>
+            <p class="mb-4 text-sm text-gray-600">
+              <template v-if="promo.promotion_ends_at">有效期限 {{ promotionEnd(promo.promotion_ends_at) }}</template>
+              <template v-else>未提供期限</template>
+            </p>
+            <router-link
+              :to="`/matches/create?activity_id=${promo.id}`"
+              :aria-describedby="`offer-title-${promo.id}`"
+              class="mt-auto flex min-h-11 w-full items-center justify-center rounded-xl bg-amber-800 px-3 text-center text-sm font-semibold text-white hover:bg-amber-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800"
+            >
+              {{ authStore.isAuthenticated ? '用這個優惠開團' : '登入後用這個優惠開團' }}
+            </router-link>
+          </article>
+        </div>
+        <button v-if="visibleOffers < coffeePromotions.length" type="button" class="btn-secondary mt-5"
+          @click="visibleOffers += 6">
+          顯示更多優惠
+        </button>
+      </section>
 
       <!-- 已登入狀態 -->
-      <div v-else>
-        <!-- 歡迎訊息 -->
-        <div class="mb-10">
-          <h2 class="text-3xl font-bold text-gray-900 mb-2">
-            歡迎回來，<span class="text-gradient">{{ authStore.user?.name }}</span
-            >！
-          </h2>
-          <p class="text-gray-500 text-lg">
-            今日已有
-            <span class="font-semibold text-primary-600">{{ todayMatchesCount }}</span>
-            個新的配對機會
-          </p>
-        </div>
-
-        <!-- 咖啡買一送一 -->
-        <div class="card-elevated mb-10" v-if="coffeePromotions.length > 0">
-          <div class="flex items-center justify-between mb-6">
-            <div class="flex items-center">
-              <div class="w-10 h-10 bg-gradient-to-br from-amber-400 to-orange-500 rounded-xl flex items-center justify-center mr-3 shadow">
-                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8h1a4 4 0 010 8h-1M3 8h14v9a4 4 0 01-4 4H7a4 4 0 01-4-4V8zm0 0V6a2 2 0 012-2h2m4-2v2m0 0h2" />
-                </svg>
-              </div>
-              <div>
-                <h3 class="text-2xl font-bold text-gray-900">咖啡買一送一</h3>
-                <p class="text-gray-500 text-sm mt-0.5">最新便利商店咖啡優惠，一鍵開團</p>
-              </div>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            <div
-              v-for="promo in coffeePromotions"
-              :key="promo.id"
-              class="bg-white rounded-2xl p-5 border border-gray-100 hover:border-gray-200 hover:shadow-md transition-all duration-300"
-            >
-              <div class="flex items-start justify-between mb-3">
-                <span
-                  class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
-                  :class="promo.store_brand === '7-11' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'"
-                >
-                  {{ promo.store_brand === 'familymart' ? '全家' : promo.store_brand }}
-                </span>
-              </div>
-              <h4 class="font-bold text-gray-900 mb-3 leading-snug text-sm">
-                {{ getPromoName(promo) }}
-              </h4>
-              <router-link
-                :to="`/matches/create?activity_id=${promo.id}`"
-                class="block w-full py-2 text-center text-sm font-semibold text-white bg-gradient-to-r from-amber-400 to-orange-500 rounded-xl hover:from-amber-500 hover:to-orange-600 transition-all shadow-sm"
-              >
-                開團去
-              </router-link>
-            </div>
-          </div>
-        </div>
-
+      <div v-if="authStore.isAuthenticated">
         <!-- 快速操作 -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
           <div class="card-elevated group">
@@ -256,7 +156,7 @@
             </router-link>
           </div>
 
-          <div v-if="matchesStore.isLoading" class="text-center py-12">
+          <div v-if="matchesLoading" class="text-center py-12">
             <div class="spinner h-10 w-10 mx-auto"></div>
             <p class="text-gray-400 mt-4">載入中...</p>
           </div>
@@ -360,20 +260,25 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, onMounted } from 'vue';
 import { useAuthStore } from '@/stores/auth';
-import { useMatchesStore, type Match } from '@/stores/matches';
+import type { Match } from '@/lib/matches';
 import { format } from 'date-fns';
 import { zhTW } from 'date-fns/locale';
 import ApiService from '@/services/api';
+import Navigation from '@/components/Navigation.vue';
 
 const authStore = useAuthStore();
-const matchesStore = useMatchesStore();
+const featuredMatches = ref<Match[]>([]);
+const matchesLoading = ref(false);
 
 // 咖啡促銷
-const coffeePromotions = ref<any[]>([]);
+const coffeePromotions = ref<Awaited<ReturnType<typeof ApiService.getCoffeePromotions>>['data']['data']>([]);
+const promotionsLoading = ref(true);
+const promotionsError = ref('');
+const visibleOffers = ref(6);
 
-const getPromoName = (promo: any) => {
+const getPromoName = (promo: { metadata: string | null; title: string }) => {
   if (promo.metadata) {
     try {
       const meta = JSON.parse(promo.metadata);
@@ -385,23 +290,26 @@ const getPromoName = (promo: any) => {
   return promo.title;
 };
 
-const loadCoffeePromotions = async () => {
-  try {
-    const response = await ApiService.getCoffeePromotions();
-    const data = Array.isArray(response.data?.data) ? response.data.data : [];
-    coffeePromotions.value = data.slice(0, 6);
-  } catch (error) {
-    console.error('載入咖啡促銷失敗:', error);
-  }
+const promotionDateFormat = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+const promotionEnd = (endsAt: string) => {
+  const end = Date.parse(endsAt);
+  return Number.isFinite(end) ? promotionDateFormat.format(end - 1) : '未提供';
 };
 
-// 今日配對數量（從推薦配對中計算）
-const todayMatchesCount = computed(() => {
-  const today = new Date().toDateString();
-  return matchesStore.matches.filter(
-    (match: Match) => new Date(match.match_time).toDateString() === today
-  ).length;
-});
+const loadCoffeePromotions = async () => {
+  promotionsLoading.value = true;
+  promotionsError.value = '';
+  try {
+    const { data } = await ApiService.getCoffeePromotions();
+    coffeePromotions.value = data.data;
+  } catch (error) {
+    promotionsError.value = error instanceof Error ? error.message : '載入咖啡優惠失敗';
+  } finally {
+    promotionsLoading.value = false;
+  }
+};
 
 // 格式化日期
 const formatDate = (date: string | number) => {
@@ -411,17 +319,18 @@ const formatDate = (date: string | number) => {
   return format(d, 'MM月dd日 HH:mm', { locale: zhTW });
 };
 
-// 精選配對（只取前 6 筆）
-const featuredMatches = computed(() => {
-  return matchesStore.matches.slice(0, 6);
-});
-
 onMounted(async () => {
+  void loadCoffeePromotions();
   if (authStore.isAuthenticated) {
-    await Promise.all([
-      matchesStore.fetchFeaturedMatches(),
-      loadCoffeePromotions(),
-    ]);
+    matchesLoading.value = true;
+    try {
+      const { data } = await ApiService.getMatches({ limit: 6 });
+      featuredMatches.value = data.data;
+    } catch (error) {
+      console.error('載入推薦配對失敗:', error);
+    } finally {
+      matchesLoading.value = false;
+    }
   }
 });
 </script>

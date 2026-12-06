@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+
 import {
   mockLogin,
   logout,
@@ -12,10 +13,178 @@ import {
   closeToast,
 } from './helpers';
 
+test('登入頁不提供 Instagram 登入', async ({ page }) => {
+  await page.goto('/login');
+  await expect(page.getByRole('button', { name: /Google/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Instagram/i })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Instagram/i })).toHaveCount(0);
+});
+
 /**
  * 買一送一配對網站 E2E 測試
  * 雙帳號交叉測試：配對、審核、評分
  */
+
+test('訪客可重試載入優惠，OAuth 登入後回到原優惠開團', async ({ page, baseURL }) => {
+  const offer = { id: 901, title: '訪客拿鐵買一送一', store_brand: '7-11',
+    promotion_ends_at: '2099-05-08T16:00:00.000Z' };
+  const undated = { id: 902, title: '訪客美式優惠', store_brand: 'familymart', promotion_ends_at: null };
+  let attempts = 0;
+  await page.route('**/promotions', (route) => {
+    attempts++;
+    return attempts === 1
+      ? route.fulfill({ status: 503, json: { error: '優惠暫時無法載入', code: 'UPSTREAM_ERROR' } })
+      : route.fulfill({ json: { data: [offer, undated] } });
+  });
+  await page.route('**/auth/google', (route) => route.fulfill({
+    status: 302, headers: { location: baseURL + '/auth/callback?code=test-code' },
+  }));
+  await page.route('**/auth/exchange-code', (route) => route.fulfill({
+    json: {
+      access_token: 'test-token', refresh_token: 'test-refresh', user: {
+        id: 1, name: '測試用戶', social_id: 'test', social_provider: 'google', email: 'test@example.test',
+      },
+    },
+  }));
+  await page.route('**/activities?*', (route) => route.fulfill({ json: { data: [offer] } }));
+
+  await page.goto('/');
+  await expect(page.getByRole('navigation').getByRole('link', { name: '登入', exact: true })).toBeVisible();
+  const offers = page.getByRole('region', { name: '咖啡優惠' });
+  await page.getByRole('link', { name: '看咖啡優惠' }).click();
+  await expect(page).toHaveURL(/#coffee-offers$/);
+  await expect(offers.getByRole('alert')).toHaveText(/優惠暫時無法載入/);
+  await page.getByRole('button', { name: '重新載入優惠' }).click();
+  const datedCard = offers.getByRole('article', { name: offer.title });
+  await expect(datedCard.getByText(/有效期限/)).toBeVisible();
+  await expect(offers.getByRole('article', { name: undated.title }).getByText('未提供期限')).toBeVisible();
+  await datedCard.getByRole('link', { name: '登入後用這個優惠開團' }).click();
+  await expect(page).toHaveURL(/\/login\?redirect=/);
+  await page.getByRole('button', { name: /Google/ }).click();
+  await expect(page).toHaveURL(/\/matches\/create\?activity_id=901$/);
+  await expect(page.getByLabel('選擇活動')).toHaveValue('901');
+});
+
+test('配對列表使用 API 篩選、載入下一頁，並直接顯示我的申請狀態', async ({ page }) => {
+  await mockLogin(page, 'participant');
+  const listRequests: URLSearchParams[] = [];
+  const singleStatusRequests: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/participation-status')) {
+      singleStatusRequests.push(request.url());
+    }
+  });
+
+  const match = (id: number, title: string, participation_status: string | null = null) => ({
+    id, organizer_id: 99, activity_id: id, match_time: '2099-05-08T12:30:00.000Z', status: 'open',
+    participation_status,
+    activity: { id, title, target_count: 2, location: { id: 2, name: '新北板橋' } },
+  });
+  await page.route('**/matches?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    listRequests.push(params);
+    const filtered = params.get('q') === '咖啡' && params.get('location_id') === '2' &&
+      params.get('date') === '2099-05-08';
+    if (params.get('q') === '查無此活動') {
+      return route.fulfill({ json: { data: [], next_cursor: null } });
+    }
+    if (!filtered) {
+      return route.fulfill({ json: { data: [match(901, '全部清單活動')], next_cursor: null } });
+    }
+    if (params.get('cursor') === 'test-next-cursor') {
+      return route.fulfill({ json: { data: [match(903, '咖啡第二頁')], next_cursor: null } });
+    }
+    return route.fulfill({ json: { data: [match(902, '咖啡第一頁', 'approved')], next_cursor: 'test-next-cursor' } });
+  });
+  await page.route('**/locations', (route) => route.fulfill({
+    json: { data: [{ id: 2, name: '新北板橋' }] },
+  }));
+  await page.route('**/matches/903/join', (route) => route.fulfill({
+    status: 409,
+    json: { error: '您已經參與過此配對', code: 'CONFLICT', participation_status: 'pending' },
+  }));
+
+  await page.goto('/matches');
+  await expect(page.getByText('全部清單活動')).toBeVisible();
+  const filters = page.getByRole('region', { name: '配對篩選' });
+  const count = filters.getByRole('status');
+  if (page.viewportSize()!.width < 768) {
+    const layout = await filters.evaluate((section) => {
+      const location = section.querySelector('#match-location')!.getBoundingClientRect();
+      const date = section.querySelector('#match-date')!.getBoundingClientRect();
+      return {
+        sameRow: Math.abs(location.top - date.top) < 1,
+        sideBySide: date.left >= location.right,
+        fitsViewport: date.right <= window.innerWidth && document.documentElement.scrollWidth <= window.innerWidth,
+      };
+    });
+    expect(layout).toEqual({ sameRow: true, sideBySide: true, fitsViewport: true });
+  }
+  await page.getByLabel('搜尋').fill('咖啡');
+  await page.getByLabel('地點').selectOption('2');
+  await page.getByLabel('日期（台灣時間）').fill('2099-05-08');
+  await expect(page.getByText('咖啡第一頁')).toBeVisible();
+  await expect(count).toHaveText('已顯示 1 筆配對');
+  await expect(page.getByText('已接受', { exact: true })).toBeVisible();
+  await expect(page.getByText('全部清單活動')).toHaveCount(0);
+
+  await page.getByRole('button', { name: '載入更多配對' }).click();
+  await expect(page.getByText('咖啡第二頁')).toBeVisible();
+  await expect(count).toHaveText('已顯示 2 筆配對');
+  await expect(page.getByText('咖啡第一頁')).toBeVisible();
+  await expect(page.getByRole('button', { name: '載入更多配對' })).toHaveCount(0);
+  expect(listRequests.at(-1)?.get('cursor')).toBe('test-next-cursor');
+  await page.getByRole('button', { name: '參與配對' }).click();
+  await expect(page.getByText('待審核', { exact: true })).toBeVisible();
+  await expect(page.getByText('您已經參與過此配對', { exact: true })).toBeVisible();
+  expect(singleStatusRequests).toEqual([]);
+
+  const search = filters.getByLabel('搜尋');
+  await search.fill('查無此活動');
+  await expect(page.getByText('沒有符合條件的配對')).toBeVisible();
+  await expect(page.getByRole('link', { name: '創建第一個配對' })).toHaveCount(0);
+  await page.getByRole('button', { name: '查看全部配對' }).click();
+  await expect(page.getByText('全部清單活動')).toBeVisible();
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
+  await expect(filters.getByLabel('地點')).toHaveValue('');
+  await expect(filters.getByLabel('日期（台灣時間）')).toHaveValue('');
+});
+
+test.describe('咖啡開團確認', () => {
+  test.use({ timezoneId: 'Asia/Taipei' });
+
+  test('預選優惠並以 UTC 送出確認的門市與台灣時間', async ({ page }) => {
+    await mockLogin(page, 'organizer');
+    await page.route('**/activities?*', (route) => route.fulfill({
+      json: { data: [{ id: 901, title: '拿鐵買一送一', store_brand: '7-11', target_count: 2 }] },
+    }));
+    await page.route('**/matches', (route) => route.request().method() === 'POST'
+      ? route.fulfill({ json: { data: { id: 901 } } })
+      : route.continue());
+    await page.route('**/matches/901', (route) => route.fulfill({
+      json: { data: { id: 901, status: 'open', match_time: '2099-05-08T12:30:00.000Z' } },
+    }));
+
+    await page.goto('/matches/create?activity_id=901');
+    await expect(page.getByLabel('選擇活動')).toHaveValue('901');
+    await page.getByLabel('門市名稱').fill('台北測試門市');
+    await page.getByLabel('門市地址').fill('台北市測試路 1 號');
+    await page.getByLabel('配對時間').fill('2099-05-08T20:30');
+    await expect(page.getByText('2099-05-08 20:30')).toBeVisible();
+
+    const request = page.waitForRequest((candidate) =>
+      candidate.method() === 'POST' && new URL(candidate.url()).pathname === '/matches');
+    await page.getByRole('button', { name: '創建配對' }).click();
+    expect((await request).postDataJSON()).toEqual({
+      activity_id: 901,
+      match_time: '2099-05-08T12:30:00.000Z',
+      meeting_name: '台北測試門市',
+      meeting_address: '台北市測試路 1 號',
+    });
+    await expect(page).toHaveURL(/\/matches\/901$/);
+  });
+});
 
 test.describe('用戶認證測試', () => {
   test('用戶A (開局者) 可以登入', async ({ page }) => {
@@ -65,25 +234,32 @@ test.describe('基本功能導航測試', () => {
   });
 
   test('可以從首頁導航到各頁面', async ({ page }) => {
+    const openMobileMenu = async () => {
+      const menu = page.getByRole('button', { name: '選單' });
+      if (await menu.isVisible()) await menu.click();
+    };
+
     await page.goto('/');
+    await openMobileMenu();
 
     // 測試配對列表導航
     await page.getByRole('link', { name: '配對列表' }).click();
-    expect(await page.title()).toContain('配對列表');
+    await expect(page).toHaveTitle(/配對列表/);
 
     // 返回首頁
     await page.goto('/');
 
     // 測試創建配對導航
     await page.getByRole('link', { name: '創建配對' }).click();
-    expect(await page.title()).toContain('創建配對');
+    await expect(page).toHaveTitle(/創建配對/);
 
     // 返回首頁
     await page.goto('/');
 
     // 測試我的配對導航
+    await openMobileMenu();
     await page.getByRole('link', { name: '我的配對' }).click();
-    expect(await page.title()).toContain('我的配對');
+    await expect(page).toHaveTitle(/我的配對/);
   });
 });
 
@@ -131,16 +307,8 @@ test.describe('配對參與測試', () => {
     const futureDate = new Date(now.setDate(now.getDate() + 2));
     const dateStr = futureDate.toISOString().slice(0, 16);
     await createMatch(page, '跑步團 - 新北板橋', dateStr);
+    matchId = new URL(page.url()).pathname.split('/').pop()!;
     await closeToast(page);
-
-    // 導航到配對列表獲取最新的配對 ID
-    await page.goto('/my-matches');
-    await navigateToMyMatches(page, 'organizing');
-
-    // 從第一個配對卡片獲取 ID
-    const firstMatchLink = await page.getByRole('link', { name: '管理配對' }).first();
-    const href = await firstMatchLink.getAttribute('href');
-    matchId = href?.split('/').pop() || '1';
   });
 
   test('用戶B 可以申請加入配對', async ({ page }) => {
@@ -171,22 +339,20 @@ test.describe('配對參與測試', () => {
     expect(status).toContain('待審核');
   });
 
-  test('用戶A 可以查看待審核的參與者', async ({ page }) => {
-    // 登出用戶B
+  test('用戶A 可以審核用戶B的待審核申請', async ({ page }) => {
     await logout(page);
+    await mockLogin(page, 'participant');
+    await joinMatch(page, matchId);
+    await expect(page.getByRole('heading', { name: '參與者管理' })).toHaveCount(0);
 
-    // 用戶A 登入
+    await logout(page);
     await mockLogin(page, 'organizer');
-    await closeToast(page);
+    await page.goto('/matches/' + matchId);
 
-    // 導航到配對詳情
-    await page.goto(`/matches/${matchId}`);
-    await page.waitForLoadState('domcontentloaded');
-    await page.waitForTimeout(1000);
-
-    // 檢查是否顯示參與者管理區塊
-    const participantSection = await page.getByRole('heading', { name: '參與者管理' });
-    expect(participantSection).toBeVisible();
+    await expect(page.getByRole('heading', { name: '參與者管理' })).toBeVisible();
+    await expect(page.getByText('待審核', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '通過', exact: true }).click();
+    await expect(page.locator('main').getByText('已接受', { exact: true })).toBeVisible();
   });
 });
 
@@ -290,12 +456,9 @@ test.describe('我的配對頁面功能測試', () => {
   test('顯示統計數據', async ({ page }) => {
     await navigateToProfile(page);
 
-    // 檢查是否顯示統計數據
-    const stats = await page
-      .locator('div.text-sm')
-      .filter({ hasText: /^(開局數量|參與數量|完成數量)$/ })
-      .all();
-    expect(stats.length).toBe(3);
+    for (const label of ['開局數量', '參與數量', '完成數量']) {
+      await expect(page.getByText(label, { exact: true })).toBeVisible();
+    }
   });
 });
 
@@ -312,9 +475,7 @@ test.describe('個人資料頁面測試', () => {
     const userName = await page.getByRole('heading', { level: 2 }).first().textContent();
     expect(userName).toContain('測試用戶 A (開局者)');
 
-    // 檢查登入方式
-    const loginMethod = await page.getByText(/登入方式/).first();
-    expect(loginMethod).toBeVisible();
+    await expect(page.getByText('Facebook', { exact: true })).toBeVisible();
   });
 
   test('顯示最近活動列表', async ({ page }) => {
@@ -322,7 +483,7 @@ test.describe('個人資料頁面測試', () => {
 
     // 檢查是否顯示最近活動區塊
     const recentActivities = await page.getByRole('heading', { name: '最近活動' });
-    expect(recentActivities).toBeVisible();
+    await expect(recentActivities).toBeVisible();
   });
 });
 
@@ -343,24 +504,36 @@ test.describe('錯誤處理測試', () => {
     // 訪問不存在的配對
     await page.goto('/matches/999999');
 
-    // 檢查是否顯示錯誤提示或返回列表
-    const url = page.url();
-    expect(url.includes('/matches') || url.includes('/login')).toBe(true);
+    await expect(page.getByRole('alert')).toHaveText(/配對不存在/);
+    await expect(page.getByRole('link', { name: '返回配對列表' })).toBeVisible();
   });
 });
 
 test.describe('響應式設計測試', () => {
-  test('桌面版瀏覽器正常顯示', async ({ page }) => {
+  test('首頁在窄畫面收起導覽，且可用鍵盤關閉選單', async ({ page }) => {
     await mockLogin(page, 'organizer');
-    await closeToast(page);
+    const nav = page.getByRole('navigation');
+    const listLink = nav.getByRole('link', { name: '配對列表', exact: true });
+    const menu = nav.getByRole('button', { name: '選單' });
 
-    // 檢查導航菜單是否顯示
-    const navigation = await page.getByRole('navigation');
-    expect(navigation).toBeVisible();
+    await expect(page.getByRole('main')).toBeVisible();
+    if (page.viewportSize()!.width >= 768) {
+      await expect(listLink).toBeVisible();
+      await expect(menu).toBeHidden();
+      return;
+    }
 
-    // 檢查主要內容區域
-    const main = await page.getByRole('main');
-    expect(main).toBeVisible();
+    await expect(listLink).toBeHidden();
+    await expect(menu).toHaveAttribute('aria-expanded', 'false');
+    await menu.click();
+    await expect(menu).toHaveAttribute('aria-expanded', 'true');
+    await expect(listLink).toBeVisible();
+
+    await listLink.focus();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveAttribute('aria-expanded', 'false');
+    await expect(listLink).toBeHidden();
+    await expect(menu).toBeFocused();
   });
 });
 
@@ -373,14 +546,15 @@ test.describe('表單驗證測試', () => {
   test('創建配對時必填字段驗證', async ({ page }) => {
     await page.goto('/matches/create');
 
-    // 嘗試不選擇活動直接提交
-    await page.getByRole('button', { name: '創建配對' }).click();
+    const activity = page.getByLabel('選擇活動');
+    await expect(activity).toBeVisible();
+    const submit = page.getByRole('button', { name: '創建配對' });
+    await expect(submit).toBeDisabled();
 
-    // 應該顯示錯誤提示或阻止提交
-    await page.waitForTimeout(1000);
-
-    // 檢查是否仍在創建頁面（未提交成功）
-    const url = page.url();
-    expect(url).toContain('/matches/create');
+    await activity.selectOption({ label: '跑步團 - 新北板橋' });
+    await submit.click();
+    expect(await page.getByLabel('配對時間').evaluate((input: HTMLInputElement) =>
+      input.validity.valueMissing)).toBe(true);
+    await expect(page).toHaveURL(/\/matches\/create$/);
   });
 });

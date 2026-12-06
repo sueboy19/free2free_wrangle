@@ -1,16 +1,20 @@
 import { describe, it, expect, vi } from 'vitest';
-import { FacebookOAuthProvider, InstagramOAuthProvider, OAuthManager } from '../../src/lib/oauth';
+import { FacebookOAuthProvider, OAuthProviderFactory } from '../../src/lib/oauth';
 
 global.fetch = vi.fn();
 
 describe('OAuthProvider', () => {
-  const redirectUri = 'http://localhost:8787/auth/facebook/callback';
+  const config = {
+    clientId: 'test-id',
+    clientSecret: 'test-secret',
+    redirectUri: 'http://localhost:8787/auth/facebook/callback',
+  };
 
   describe('FacebookOAuthProvider', () => {
-    const provider = new FacebookOAuthProvider('test-id', 'test-secret', redirectUri);
+    const provider = new FacebookOAuthProvider(config);
 
     it('should generate auth URL', () => {
-      const url = provider.getAuthUrl();
+      const url = provider.getAuthUrl('test-state');
 
       expect(url).toContain('facebook.com');
       expect(url).toContain('client_id=test-id');
@@ -18,9 +22,7 @@ describe('OAuthProvider', () => {
     });
 
     it('should exchange code for token', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce({
-        json: async () => ({ access_token: 'test-access-token' }),
-      } as Response);
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json({ access_token: 'test-access-token' }));
 
       const token = await provider.exchangeCodeForToken('test-code');
 
@@ -45,64 +47,13 @@ describe('OAuthProvider', () => {
     });
 
     it('should throw error on OAuth failure', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce({
-        json: async () => ({ error: { message: 'Invalid code' } }),
-      } as Response);
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'invalid_grant' }, { status: 400 }));
 
       await expect(provider.exchangeCodeForToken('invalid-code')).rejects.toThrow();
     });
   });
 
-  describe('InstagramOAuthProvider', () => {
-    const provider = new InstagramOAuthProvider('test-id', 'test-secret', redirectUri);
-
-    it('should generate auth URL', () => {
-      const url = provider.getAuthUrl();
-
-      expect(url).toContain('instagram.com');
-      expect(url).toContain('client_id=test-id');
-    });
-
-    it('should exchange code for token', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce({
-        json: async () => ({ access_token: 'test-access-token' }),
-      } as Response);
-
-      const token = await provider.exchangeCodeForToken('test-code');
-
-      expect(token).toBe('test-access-token');
-    });
-
-    it('should get user profile', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce({
-        json: async () => ({
-          id: '123',
-          username: 'testuser',
-          profile_picture_url: 'http://example.com/avatar.jpg',
-        }),
-      } as Response);
-
-      const profile = await provider.getUserProfile('test-access-token');
-
-      expect(profile.id).toBe('123');
-      expect(profile.name).toBe('testuser');
-    });
-  });
-
-  describe('OAuthManager', () => {
-    const manager = new OAuthManager();
-
-    it('should register and get provider', () => {
-      const provider = new FacebookOAuthProvider('test-id', 'test-secret', redirectUri);
-      manager.registerProvider(provider);
-
-      const retrieved = manager.getProvider('facebook');
-      expect(retrieved).toBe(provider);
-    });
-
-    it('should return undefined for unknown provider', () => {
-      const retrieved = manager.getProvider('unknown');
-      expect(retrieved).toBeUndefined();
-    });
+  it.each(['facebook', 'google', 'line'] as const)('creates the %s provider', (name) => {
+    expect(OAuthProviderFactory.createProvider(name, config).name).toBe(name);
   });
 });

@@ -1,4 +1,5 @@
-import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
+import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
+import type { Match, MatchQuery } from '@/lib/matches';
 import { useToast } from 'vue-toastification';
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
@@ -29,120 +30,60 @@ apiClient.interceptors.request.use(
   }
 );
 
-// 回應攔截器
+interface CoffeePromotion {
+  id: number;
+  title: string;
+  store_brand: string;
+  metadata: string | null;
+  promotion_ends_at: string | null;
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string,
+    readonly participationStatus?: string | null,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+function responseError(response: AxiosResponse): ApiError {
+  const { data, status } = response;
+  const message = typeof data?.error === 'string' ? data.error
+    : typeof data?.message === 'string' ? data.message : '操作失敗，請重試';
+  return new ApiError(message, status, data?.code || 'REQUEST_FAILED', data?.participation_status);
+}
+
 apiClient.interceptors.response.use(
-  (response: AxiosResponse) => {
-    // 檢查是否有業務邏輯錯誤（HTTP 200 但 body 包含 error 欄位）
-    if (response.status === 200 && response.data?.error) {
-      const toast = useToast();
-      const errorMessage = response.data.error || '操作失敗，請重試';
-
-      // 特殊處理：無效 token - 清除會話並重定向
-      if (
-        errorMessage === 'Invalid token' ||
-        errorMessage === 'Invalid token or no token provided'
-      ) {
-        localStorage.removeItem('auth_token');
-        localStorage.removeItem('user');
-        localStorage.removeItem('refresh_token');
-        toast.error('登入已過期，請重新登入');
-        window.location.href = '/login';
-        return Promise.reject({
-          response: {
-            status: 200,
-            data: response.data,
-          },
-          message: errorMessage,
-        });
-      }
-
-      // 特定錯誤訊息映射
-      const specificMessages: Record<string, string> = {
-        您已經參與過此配對: errorMessage,
-        配對已滿員: errorMessage,
-        '配對未開放，無法參與': errorMessage,
-        開局者不能參與自己的配對: errorMessage,
-        配對不存在: errorMessage,
-        '配對已關閉或已完成，無法審核': errorMessage,
-        '配對已滿員，無法批准更多參與者': errorMessage,
-        參與者不存在: errorMessage,
-        '您未參與此配對，無法評分': errorMessage,
-        被評分者未參與此配對: errorMessage,
-        不能評分自己: errorMessage,
-        只能評分已完成的配對: errorMessage,
-        您已經評分過此用戶: errorMessage,
-      };
-
-      const friendlyMessage = specificMessages[errorMessage] || errorMessage;
-      toast.error(friendlyMessage);
-
-      // 返回一個被拒絕的 Promise
-      return Promise.reject({
-        response: {
-          status: 200,
-          data: response.data,
-        },
-        message: errorMessage,
-      });
-    }
-
+  (response) => {
+    if (typeof response.data?.error === 'string') throw responseError(response);
     return response;
   },
-  (error) => {
-    const toast = useToast();
-
-    // 如果錯誤對象已經有 response 且 status 為 200（業務邏輯錯誤）
-    if (error.response?.status === 200) {
-      // 這種錯誤已經在上面處理過了，直接拒絕
-      return Promise.reject(error);
+  (error: unknown) => {
+    if (axios.isCancel(error)) throw error;
+    if (!axios.isAxiosError(error) || !error.response) {
+      throw new ApiError('無法連線，請稍後再試', 0, 'NETWORK_ERROR');
     }
 
-    if (error.response) {
-      // 伺服器回應錯誤（非 200 狀態碼）
-      const { status, data } = error.response;
-
-      switch (status) {
-        case 401:
-          // 未授權，清除 token 並重定向到登入頁
-          localStorage.removeItem('auth_token');
-          localStorage.removeItem('user');
-          localStorage.removeItem('refresh_token');
-          toast.error('登入已過期，請重新登入');
-          window.location.href = '/login';
-          break;
-        case 403:
-          toast.error('權限不足，無法執行此操作');
-          break;
-        case 404:
-          toast.error('請求的資源不存在');
-          break;
-        case 500:
-          toast.error('伺服器內部錯誤，請稍後再試');
-          break;
-        default:
-          toast.error(data?.message || '操作失敗，請重試');
-      }
-    } else if (error.request) {
-      // 網路錯誤
-      toast.error('網路連線失敗，請檢查網路設定');
-    } else {
-      // 其他錯誤
-      toast.error('發生未知錯誤，請重試');
+    const apiError = responseError(error.response);
+    if (apiError.status === 401 && localStorage.getItem('auth_token')) {
+      localStorage.removeItem('auth_token');
+      localStorage.removeItem('user');
+      localStorage.removeItem('refresh_token');
+      useToast().error('登入已過期，請重新登入');
+      window.location.assign('/login');
     }
-
-    return Promise.reject(error);
+    throw apiError;
   }
 );
 
-// API 服務類別
 export class ApiService {
   // 用戶認證相關
   static async loginWithFacebook() {
     return apiClient.get('/auth/facebook');
-  }
-
-  static async loginWithInstagram() {
-    return apiClient.get('/auth/instagram');
   }
 
   static async getProfile() {
@@ -154,8 +95,8 @@ export class ApiService {
   }
 
   // 配對活動管理
-  static async getActivities() {
-    return apiClient.get('/activities');
+  static async getActivities(available = false) {
+    return apiClient.get('/activities', { params: available ? { available: true } : undefined });
   }
 
   static async getActivity(id: number) {
@@ -200,21 +141,25 @@ export class ApiService {
   }
 
   // 配對相關
-  static async getMatches(limit?: number) {
-    const params = limit ? { limit } : {};
-    return apiClient.get('/matches', { params });
+  static async getMatches(params?: MatchQuery, signal?: AbortSignal) {
+    return apiClient.get<{ data: Match[]; next_cursor: string | null }>('/matches', { params, signal });
   }
 
-  static async createMatch(matchData: any) {
+  static async createMatch(matchData: {
+    activity_id: number;
+    match_time: string;
+    meeting_name?: string;
+    meeting_address?: string;
+  }) {
     return apiClient.post('/matches', matchData);
   }
 
   static async joinMatch(id: number) {
-    return apiClient.post(`/matches/${id}/join`);
+    return apiClient.post<{ data: { status: string } }>(`/matches/${id}/join`);
   }
 
-  static async getPastMatches() {
-    return apiClient.get('/user/matches?status=completed');
+  static async getMyMatches() {
+    return apiClient.get('/user/matches', { params: { status: 'all' } });
   }
 
   static async getMatchDetails(id: number) {
@@ -223,10 +168,6 @@ export class ApiService {
 
   static async getMatchParticipants(id: number) {
     return apiClient.get(`/matches/${id}/participants`);
-  }
-
-  static async getMatchParticipationStatus(id: number) {
-    return apiClient.get(`/matches/${id}/participation-status`);
   }
 
   // 開局者功能
@@ -257,11 +198,11 @@ export class ApiService {
 
   // 咖啡促銷相關
   static async getCoffeePromotions() {
-    return apiClient.get('/promotions');
+    return apiClient.get<{ data: CoffeePromotion[] }>('/promotions');
   }
 
   static async importCoffeePromotions() {
-    return apiClient.post('/admin/import-coffee-promotions');
+    return apiClient.post('/admin/import-coffee-promotions', undefined, { timeout: 30000 });
   }
 }
 
