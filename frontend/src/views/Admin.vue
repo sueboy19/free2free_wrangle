@@ -120,6 +120,11 @@
 
         <!-- 活動列表 -->
         <div class="card">
+          <label v-if="activities.length > 0" class="mb-4 inline-flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium text-slate-800">
+            <input v-model="showOlderActivities" type="checkbox" role="switch" class="peer sr-only" />
+            <span aria-hidden="true" class="relative h-6 w-11 shrink-0 rounded-full bg-slate-500 transition-colors after:absolute after:start-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-transform after:content-[''] peer-checked:bg-primary-700 peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2"></span>
+            顯示舊期別
+          </label>
           <div v-if="activities.length === 0" class="text-center py-8">
             <p class="text-gray-500">暫無配對活動</p>
           </div>
@@ -328,7 +333,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue';
+import { computed, ref, onMounted, watch } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import ApiService, { type Activity } from '@/services/api';
 import { useToast } from 'vue-toastification';
@@ -343,6 +348,7 @@ const isImporting = ref(false);
 const activeTab = ref('activities');
 const showActivityForm = ref(false);
 const showLocationForm = ref(false);
+const showOlderActivities = ref(false);
 const selectedActivityIds = ref<number[]>([]);
 
 const activities = ref<Activity[]>([]);
@@ -366,20 +372,18 @@ function compareActivityRecency(a: Activity, b: Activity) {
 }
 
 const activityGroups = computed(() => {
-  type TitleGroup = { activity: Activity; latest: boolean };
-  const groups = new Map<string, Map<string, TitleGroup>>([
+  const groups = new Map<string, Map<string, Activity[]>>([
     ['7-11', new Map()], ['familymart', new Map()],
   ]);
-  const unbranded = new Map<string, TitleGroup>();
+  const unbranded = new Map<string, Activity[]>();
 
   for (const activity of activities.value) {
     const brand = activity.store_brand?.trim() ?? '';
-    const group = brand ? groups.get(brand) ?? new Map<string, TitleGroup>() : unbranded;
+    const group = brand ? groups.get(brand) ?? new Map<string, Activity[]>() : unbranded;
     const title = activity.title.trim();
-    const existing = group.get(title);
-    const newest = existing && compareActivityRecency(activity, existing.activity) <= 0
-      ? existing.activity : activity;
-    group.set(title, { activity: newest, latest: existing !== undefined });
+    const periods = group.get(title) ?? [];
+    periods.push(activity);
+    group.set(title, periods);
     if (brand) groups.set(brand, group);
   }
 
@@ -387,17 +391,26 @@ const activityGroups = computed(() => {
   return Array.from(groups, ([brand, activities]) => ({
     brand,
     label: brand === '7-11' ? '7-ELEVEN' : brand === 'familymart' ? '全家' : brand || '未設定品牌',
-    activities: Array.from(activities.values(), ({ activity, latest }) => ({
-      activity,
-      startDate: formatPromotionDate(activity.promotion_starts_at),
-      endDate: formatPromotionDate(activity.promotion_ends_at, true),
-      latest,
-    })).sort((a, b) => Number(b.latest) - Number(a.latest)),
+    activities: Array.from(activities.values())
+      .sort((a, b) => Number(b.length > 1) - Number(a.length > 1))
+      .flatMap((periods) => {
+        periods.sort((a, b) => compareActivityRecency(b, a));
+        const visiblePeriods = showOlderActivities.value ? periods : periods.slice(0, 1);
+        return visiblePeriods.map((activity, index) => ({
+          activity,
+          startDate: formatPromotionDate(activity.promotion_starts_at),
+          endDate: formatPromotionDate(activity.promotion_ends_at, true),
+          latest: periods.length > 1 && index === 0,
+        }));
+      }),
   })).filter((group) => group.activities.length > 0);
 });
 const visibleActivityIds = computed(() => new Set(
   activityGroups.value.flatMap((group) => group.activities.map(({ activity }) => activity.id)),
 ));
+watch(visibleActivityIds, (ids) => {
+  selectedActivityIds.value = selectedActivityIds.value.filter((id) => ids.has(id));
+}, { flush: 'sync' });
 const locations = ref<any[]>([]);
 
 const activityForm = ref({
@@ -419,7 +432,6 @@ const loadActivities = async () => {
   try {
     const response = await ApiService.getActivities();
     activities.value = Array.isArray(response.data?.data) ? response.data.data : [];
-    selectedActivityIds.value = selectedActivityIds.value.filter((id) => visibleActivityIds.value.has(id));
   } catch (error) {
     console.error('載入活動失敗:', error);
     toast.error('載入活動失敗');

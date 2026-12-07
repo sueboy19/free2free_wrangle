@@ -20,7 +20,7 @@ test('登入頁不提供 Instagram 登入', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Instagram/i })).toHaveCount(0);
 });
 
-test('管理後台按品牌保留最新同名活動，全選只包含顯示的活動', async ({ page }) => {
+test('管理後台可顯示舊期別，全選只包含當下顯示的活動', async ({ page }) => {
   const activity = (id: number, title: string, store_brand?: string | null) => ({
     id, title, store_brand, target_count: 2, location_name: '台北車站', creator_name: '測試管理員',
   });
@@ -58,6 +58,9 @@ test('管理後台按品牌保留最新同名活動，全選只包含顯示的�
   });
 
   await page.goto('/admin');
+  const showOlder = page.getByRole('switch', { name: '顯示舊期別' });
+  const switchLabel = page.getByText('顯示舊期別', { exact: true });
+  await expect(showOlder).not.toBeChecked();
   const table = page.getByRole('table');
   const groups = table.locator('tbody');
   await expect(groups.locator('th[scope="rowgroup"]')).toHaveText([
@@ -89,7 +92,30 @@ test('管理後台按品牌保留最新同名活動，全選只包含顯示的�
   await expect(page.getByRole('button', { name: '刪除已選 (1)' })).toBeVisible();
   await selectAll.check();
   await expect(groups.getByRole('checkbox', { checked: true })).toHaveCount(9);
+  await switchLabel.click();
+  await expect(showOlder).toBeChecked();
+  await expect(groups.locator('th[scope="rowgroup"]')).toHaveText([
+    '7-ELEVEN 3 筆', '全家 2 筆', '星巴克 1 筆', '未設定品牌 6 筆',
+  ]);
+  await expect(familymart.getByRole('checkbox').first()).toHaveAttribute('value', '80');
+  await expect(olderBox).toBeVisible();
+  const olderRow = familymart.getByRole('row').filter({ has: page.getByRole('checkbox', { name: '選取 每月6號好咖日 #82' }) });
+  await expect(olderRow).toContainText('開始 2026/11/06');
+  await expect(olderBox).not.toBeChecked();
+  await expect(selectAll).not.toBeChecked();
+  await selectAll.check();
+  await expect(olderBox).toBeChecked();
+  await expect(groups.getByRole('checkbox', { checked: true })).toHaveCount(12);
+  await expect(page.getByRole('button', { name: '刪除已選 (12)' })).toBeVisible();
+  await switchLabel.click();
+  await expect(showOlder).not.toBeChecked();
+  await expect(olderBox).toHaveCount(0);
+  await expect(selectAll).toBeChecked();
+  await expect(groups.getByRole('checkbox', { checked: true })).toHaveCount(9);
   await expect(page.getByRole('button', { name: '刪除已選 (9)' })).toBeVisible();
+  await switchLabel.click();
+  await expect(olderBox).not.toBeChecked();
+  await switchLabel.click();
   await selectAll.uncheck();
   await expect(groups.getByRole('checkbox', { checked: true })).toHaveCount(0);
   await selectAll.check();
