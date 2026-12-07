@@ -128,17 +128,12 @@
               <thead class="bg-gray-50">
                 <tr>
                   <th class="px-4 py-3 w-12">
-                    <input type="checkbox" :checked="selectedActivityIds.length === activities.length && activities.length > 0" @change="toggleSelectAll" class="w-5 h-5 rounded border-gray-300 text-primary-600 focus:ring-primary-500 cursor-pointer" />
+                    <input type="checkbox" aria-label="全選活動" :checked="selectedActivityIds.length === visibleActivityIds.size && visibleActivityIds.size > 0" @change="toggleSelectAll" class="w-5 h-5 rounded border-gray-300 text-primary-600 focus:ring-primary-500 cursor-pointer" />
                   </th>
                   <th
                     class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
                   >
                     活動標題
-                  </th>
-                  <th
-                    class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
-                  >
-                    品牌
                   </th>
                   <th
                     class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
@@ -162,22 +157,27 @@
                   </th>
                 </tr>
               </thead>
-              <tbody class="bg-white divide-y divide-gray-200">
-                <tr v-for="activity in activities" :key="activity.id">
+              <tbody v-for="group in activityGroups" :key="group.brand" class="bg-white divide-y divide-gray-200">
+                <tr>
+                  <th scope="rowgroup" colspan="6" class="px-4 py-2.5 text-left text-sm font-semibold"
+                    :class="group.brand === '7-11' ? 'bg-amber-50 text-amber-900' : group.brand === 'familymart' ? 'bg-emerald-50 text-emerald-900' : 'bg-slate-100 text-slate-800'"
+                  >
+                    {{ group.label }} <span class="ml-2 text-xs font-normal">{{ group.activities.length }} 筆</span>
+                  </th>
+                </tr>
+                <tr v-for="{ activity, startDate, endDate, latest } in group.activities" :key="activity.id">
                   <td class="px-4 py-4 w-12">
-                    <input type="checkbox" :value="activity.id" v-model="selectedActivityIds" class="w-5 h-5 rounded border-gray-300 text-primary-600 focus:ring-primary-500 cursor-pointer" />
+                    <input type="checkbox" :aria-label="`選取 ${activity.title} #${activity.id}`" :value="activity.id" v-model="selectedActivityIds" class="w-5 h-5 rounded border-gray-300 text-primary-600 focus:ring-primary-500 cursor-pointer" />
                   </td>
                   <td class="px-6 py-4 whitespace-nowrap">
                     <div class="text-sm font-medium text-gray-900">{{ activity.title }}</div>
                     <div class="text-sm text-gray-500">{{ activity.description }}</div>
-                  </td>
-                  <td class="px-6 py-4 whitespace-nowrap">
-                    <span v-if="activity.store_brand" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
-                      :class="activity.store_brand === '7-11' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'"
-                    >
-                      {{ activity.store_brand === 'familymart' ? '全家' : activity.store_brand }}
-                    </span>
-                    <span v-else class="text-sm text-gray-400">-</span>
+                    <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                      <span class="font-medium tabular-nums">#{{ activity.id }}</span>
+                      <span v-if="startDate" class="font-semibold tabular-nums text-slate-800">開始 {{ startDate }}</span>
+                      <span v-if="endDate" class="tabular-nums">截止 {{ endDate }}</span>
+                      <span v-if="latest" class="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-900">{{ startDate ? '最新期別' : '最新一筆' }}</span>
+                    </div>
                   </td>
                   <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                     {{ activity.location_name || '未知地點' }}
@@ -328,9 +328,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { computed, ref, onMounted } from 'vue';
 import { useAuthStore } from '@/stores/auth';
-import ApiService from '@/services/api';
+import ApiService, { type Activity } from '@/services/api';
 import { useToast } from 'vue-toastification';
 import Navigation from '@/components/Navigation.vue';
 
@@ -345,7 +345,59 @@ const showActivityForm = ref(false);
 const showLocationForm = ref(false);
 const selectedActivityIds = ref<number[]>([]);
 
-const activities = ref<any[]>([]);
+const activities = ref<Activity[]>([]);
+const promotionDateFormat = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+function formatPromotionDate(value?: string | null, exclusiveEnd = false) {
+  const timestamp = Date.parse(value ?? '');
+  return Number.isFinite(timestamp) ? promotionDateFormat.format(timestamp - Number(exclusiveEnd)) : '';
+}
+
+function activityTimestamp(value?: string | null) {
+  const timestamp = Date.parse(value ?? '');
+  return Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY;
+}
+
+function compareActivityRecency(a: Activity, b: Activity) {
+  return activityTimestamp(a.promotion_starts_at) - activityTimestamp(b.promotion_starts_at)
+    || a.id - b.id;
+}
+
+const activityGroups = computed(() => {
+  type TitleGroup = { activity: Activity; latest: boolean };
+  const groups = new Map<string, Map<string, TitleGroup>>([
+    ['7-11', new Map()], ['familymart', new Map()],
+  ]);
+  const unbranded = new Map<string, TitleGroup>();
+
+  for (const activity of activities.value) {
+    const brand = activity.store_brand?.trim() ?? '';
+    const group = brand ? groups.get(brand) ?? new Map<string, TitleGroup>() : unbranded;
+    const title = activity.title.trim();
+    const existing = group.get(title);
+    const newest = existing && compareActivityRecency(activity, existing.activity) <= 0
+      ? existing.activity : activity;
+    group.set(title, { activity: newest, latest: existing !== undefined });
+    if (brand) groups.set(brand, group);
+  }
+
+  groups.set('', unbranded);
+  return Array.from(groups, ([brand, activities]) => ({
+    brand,
+    label: brand === '7-11' ? '7-ELEVEN' : brand === 'familymart' ? '全家' : brand || '未設定品牌',
+    activities: Array.from(activities.values(), ({ activity, latest }) => ({
+      activity,
+      startDate: formatPromotionDate(activity.promotion_starts_at),
+      endDate: formatPromotionDate(activity.promotion_ends_at, true),
+      latest,
+    })).sort((a, b) => Number(b.latest) - Number(a.latest)),
+  })).filter((group) => group.activities.length > 0);
+});
+const visibleActivityIds = computed(() => new Set(
+  activityGroups.value.flatMap((group) => group.activities.map(({ activity }) => activity.id)),
+));
 const locations = ref<any[]>([]);
 
 const activityForm = ref({
@@ -367,6 +419,7 @@ const loadActivities = async () => {
   try {
     const response = await ApiService.getActivities();
     activities.value = Array.isArray(response.data?.data) ? response.data.data : [];
+    selectedActivityIds.value = selectedActivityIds.value.filter((id) => visibleActivityIds.value.has(id));
   } catch (error) {
     console.error('載入活動失敗:', error);
     toast.error('載入活動失敗');
@@ -471,7 +524,7 @@ const importCoffeePromotions = async () => {
 // 全選/取消全選
 const toggleSelectAll = (e: Event) => {
   const checked = (e.target as HTMLInputElement).checked;
-  selectedActivityIds.value = checked ? activities.value.map((a: any) => a.id) : [];
+  selectedActivityIds.value = checked ? [...visibleActivityIds.value] : [];
 };
 
 // 批次刪除

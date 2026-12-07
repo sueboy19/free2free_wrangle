@@ -40,9 +40,12 @@ export interface ActivityIdentity {
 
 export interface Activity extends ActivityIdentity {
   target_count: number;
+  promotion_ends_at?: string | null;
   description?: string | null;
   location_name?: string | null;
   location_address?: string | null;
+  created_by?: number | null;
+  creator_name?: string | null;
 }
 
 export interface CoffeePromotion extends ActivityIdentity {

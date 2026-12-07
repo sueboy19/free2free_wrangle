@@ -20,6 +20,90 @@ test('登入頁不提供 Instagram 登入', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Instagram/i })).toHaveCount(0);
 });
 
+test('管理後台按品牌保留最新同名活動，全選只包含顯示的活動', async ({ page }) => {
+  const activity = (id: number, title: string, store_brand?: string | null) => ({
+    id, title, store_brand, target_count: 2, location_name: '台北車站', creator_name: '測試管理員',
+  });
+  const recurring = (id: number, promotion_starts_at: string, promotion_ends_at: string | null = null) => ({
+    ...activity(id, '每月6號好咖日', 'familymart'), promotion_starts_at, promotion_ends_at,
+    metadata: JSON.stringify({ source: 'recurring', product_name: '每月6號好咖日', deal_type: '買6送6' }),
+  });
+  let rows = [
+    activity(81, '桌派對', null),
+    recurring(82, '2026-11-05T16:00:00Z'),
+    activity(83, '精品拿鐵', '7-11'),
+    activity(84, '羽毛球雙打', ''),
+    activity(85, '星巴克優惠', '星巴克'),
+    activity(86, '跑步團', '  '),
+    activity(87, '精品美式', '7-11'),
+    activity(88, '散步團'),
+    recurring(80, '2026-12-05T16:00:00Z', '2026-12-06T16:00:00Z'),
+    activity(89, ' 每月6號好咖日 ', '7-11'),
+    activity(90, '散步團', null),
+    activity(91, '散步團', ''),
+  ];
+  let empty = false;
+  await page.addInitScript(() => {
+    localStorage.setItem('auth_token', 'test-admin-token');
+    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
+  });
+  await page.route('**/activities', (route) => route.fulfill({ json: { data: empty ? [] : rows } }));
+  await page.route('**/locations', (route) => route.fulfill({ json: { data: [] } }));
+  await page.route('**/admin/activities/batch-delete', (route) => {
+    const { ids } = route.request().postDataJSON();
+    expect(ids).toEqual(expect.arrayContaining([80, 81, 83, 84, 85, 86, 87, 89, 91]));
+    expect(ids).toHaveLength(9);
+    rows = rows.filter((activity) => !ids.includes(activity.id));
+    return route.fulfill({ json: { success: true, deleted: ids.length } });
+  });
+
+  await page.goto('/admin');
+  const table = page.getByRole('table');
+  const groups = table.locator('tbody');
+  await expect(groups.locator('th[scope="rowgroup"]')).toHaveText([
+    '7-ELEVEN 3 筆', '全家 1 筆', '星巴克 1 筆', '未設定品牌 4 筆',
+  ]);
+  for (const [group, titles] of [
+    ['7-ELEVEN', ['精品拿鐵', '精品美式', '每月6號好咖日 #89']],
+    ['全家', ['每月6號好咖日 #80']],
+    ['星巴克', ['星巴克優惠']],
+    ['未設定品牌', ['桌派對', '羽毛球雙打', '跑步團', '散步團 #91']],
+  ] as const) {
+    const section = groups.filter({ has: page.locator('th[scope="rowgroup"]').filter({ hasText: group }) });
+    await expect(section.getByRole('checkbox')).toHaveCount(titles.length);
+    for (const title of titles) {
+      await expect(section.getByRole('checkbox', { name: `選取 ${title}` })).toBeVisible();
+    }
+  }
+
+  const selectAll = table.getByRole('checkbox', { name: '全選活動' });
+  const latest = table.getByRole('row').filter({ hasText: '最新期別' });
+  await expect(latest).toHaveCount(1);
+  await expect(latest).toContainText('開始 2026/12/06');
+  await expect(latest).toContainText('截止 2026/12/06');
+  const familymart = groups.filter({ has: page.locator('th[scope="rowgroup"]').filter({ hasText: '全家' }) });
+  const latestBox = familymart.getByRole('checkbox', { name: '選取 每月6號好咖日 #80' });
+  const olderBox = familymart.getByRole('checkbox', { name: '選取 每月6號好咖日 #82' });
+  await expect(olderBox).toHaveCount(0);
+  await latestBox.check();
+  await expect(page.getByRole('button', { name: '刪除已選 (1)' })).toBeVisible();
+  await selectAll.check();
+  await expect(groups.getByRole('checkbox', { checked: true })).toHaveCount(9);
+  await expect(page.getByRole('button', { name: '刪除已選 (9)' })).toBeVisible();
+  await selectAll.uncheck();
+  await expect(groups.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await selectAll.check();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: '刪除已選 (9)' }).click();
+  await expect(olderBox).toBeVisible();
+  await expect(groups.getByRole('checkbox', { checked: true })).toHaveCount(0);
+
+  empty = true;
+  await page.reload();
+  await expect(page.getByText('暫無配對活動')).toBeVisible();
+  await expect(table).toHaveCount(0);
+});
+
 /**
  * 買一送一配對網站 E2E 測試
  * 雙帳號交叉測試：配對、審核、評分
