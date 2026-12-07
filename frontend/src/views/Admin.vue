@@ -120,13 +120,23 @@
 
         <!-- 活動列表 -->
         <div class="card">
-          <div v-if="activities.length > 0" class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
-            <div class="w-full max-w-md">
+          <div v-if="activities.length > 0" class="mb-4 flex flex-wrap items-end gap-x-4 gap-y-2">
+            <div class="w-full max-w-md sm:min-w-48 sm:flex-1">
               <label for="admin-activity-search" class="label">搜尋活動名稱或 ID</label>
               <div class="flex items-center gap-2">
                 <input id="admin-activity-search" v-model="activitySearch" type="search" class="input min-w-0" placeholder="例如 好咖日 或 #51" />
                 <button v-if="activitySearch" type="button" class="btn-secondary shrink-0 whitespace-nowrap" @click="activitySearch = ''">清除搜尋</button>
               </div>
+            </div>
+            <div class="w-full sm:w-44">
+              <label for="admin-activity-brand" class="label">品牌</label>
+              <select id="admin-activity-brand" v-model="selectedActivityBrand" class="input h-12">
+                <option :value="null">全部品牌</option>
+                <template v-for="group in activityGroups" :key="group.brand">
+                  <option v-if="group.brand" :value="group.brand">{{ group.label }}</option>
+                </template>
+                <option value="">未設定品牌</option>
+              </select>
             </div>
             <label class="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-3 text-sm font-medium text-slate-800">
               <input v-model="showOlderActivities" type="checkbox" role="switch" class="peer sr-only" />
@@ -137,7 +147,7 @@
           <div v-if="activities.length === 0" class="text-center py-8">
             <p class="text-gray-500">暫無配對活動</p>
           </div>
-          <p v-else-if="visibleActivityGroups.length === 0" class="py-8 text-center text-gray-500" role="status">沒有符合搜尋條件的活動</p>
+          <p v-else-if="visibleActivityGroups.length === 0" class="py-8 text-center text-gray-500" role="status">沒有符合條件的活動</p>
           <div v-else class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200">
               <thead class="bg-gray-50">
@@ -360,6 +370,7 @@ const showActivityForm = ref(false);
 const showLocationForm = ref(false);
 const showOlderActivities = ref(false);
 const activitySearch = ref('');
+const selectedActivityBrand = ref<string | null>(null);
 const selectedActivityIds = ref<number[]>([]);
 
 const activities = ref<Activity[]>([]);
@@ -417,11 +428,13 @@ const activityGroups = computed(() => {
   })).filter((group) => group.activities.length > 0);
 });
 const visibleActivityGroups = computed(() => {
+  const brand = selectedActivityBrand.value;
+  const groups = brand === null ? activityGroups.value : activityGroups.value.filter((group) => group.brand === brand);
   const query = activitySearch.value.normalize('NFKC').trim().toLowerCase();
-  if (!query) return activityGroups.value;
+  if (!query) return groups;
 
   const id = /^#?\s*(\d+)$/u.exec(query)?.[1];
-  return activityGroups.value.map((group) => ({
+  return groups.map((group) => ({
     ...group,
     activities: group.activities.filter(({ activity }) => id !== undefined
       ? activity.id === Number(id)
@@ -455,6 +468,9 @@ const loadActivities = async () => {
   try {
     const response = await ApiService.getActivities();
     activities.value = Array.isArray(response.data?.data) ? response.data.data : [];
+    if (selectedActivityBrand.value && !activityGroups.value.some((group) => group.brand === selectedActivityBrand.value)) {
+      selectedActivityBrand.value = null;
+    }
   } catch (error) {
     console.error('載入活動失敗:', error);
     toast.error('載入活動失敗');

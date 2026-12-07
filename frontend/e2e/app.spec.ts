@@ -20,7 +20,7 @@ test('登入頁不提供 Instagram 登入', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Instagram/i })).toHaveCount(0);
 });
 
-test('管理後台可依名稱或 ID 搜尋期別，全選只包含當下顯示的活動', async ({ page }) => {
+test('管理後台品牌篩選可搭配搜尋與舊期別，全選只包含可見結果', async ({ page }) => {
   const activity = (id: number, title: string, store_brand?: string | null) => ({
     id, title, store_brand, target_count: 2, location_name: '台北車站', creator_name: '測試管理員',
   });
@@ -51,7 +51,7 @@ test('管理後台可依名稱或 ID 搜尋期別，全選只包含當下顯示�
   await page.route('**/locations', (route) => route.fulfill({ json: { data: [] } }));
   await page.route('**/admin/activities/batch-delete', (route) => {
     const { ids } = route.request().postDataJSON();
-    expect([...ids].sort((a, b) => a - b)).toEqual([80, 89]);
+    expect(ids).toEqual([80]);
     rows = rows.filter((activity) => !ids.includes(activity.id));
     return route.fulfill({ json: { success: true, deleted: ids.length } });
   });
@@ -59,7 +59,10 @@ test('管理後台可依名稱或 ID 搜尋期別，全選只包含當下顯示�
   await page.goto('/admin');
   const showOlder = page.getByRole('switch', { name: '顯示舊期別' });
   const switchLabel = page.getByText('顯示舊期別', { exact: true });
+  const brand = page.getByRole('combobox', { name: '品牌', exact: true });
   await expect(showOlder).not.toBeChecked();
+  await expect(brand.locator('option')).toHaveText(['全部品牌', '7-ELEVEN', '全家', '星巴克', '未設定品牌']);
+  await expect(brand.locator('option:checked')).toHaveText('全部品牌');
   const table = page.getByRole('table');
   const groups = table.locator('tbody');
   await expect(groups.locator('th[scope="rowgroup"]')).toHaveText([
@@ -123,8 +126,12 @@ test('管理後台可依名稱或 ID 搜尋期別，全選只包含當下顯示�
   await expect(groups.locator('th[scope="rowgroup"]')).toHaveText(['7-ELEVEN 1 筆', '全家 1 筆']);
   await selectAll.check();
   await expect(groups.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  await brand.selectOption({ label: '全家' });
+  await expect(groups.locator('th[scope="rowgroup"]')).toHaveText(['全家 1 筆']);
+  await expect(latestBox).toBeChecked();
+  await expect(groups.getByRole('checkbox', { checked: true })).toHaveCount(1);
   await search.fill('＃８２');
-  await expect(page.getByRole('status')).toHaveText('沒有符合搜尋條件的活動');
+  await expect(page.getByRole('status')).toHaveText('沒有符合條件的活動');
   await expect(table).toHaveCount(0);
   await expect(page.getByRole('button', { name: /刪除已選/ })).toHaveCount(0);
 
@@ -132,6 +139,9 @@ test('管理後台可依名稱或 ID 搜尋期別，全選只包含當下顯示�
   await expect(groups.locator('th[scope="rowgroup"]')).toHaveText(['全家 1 筆']);
   await expect(olderBox).toBeVisible();
   await expect(latestBox).toHaveCount(0);
+  await brand.selectOption({ label: '7-ELEVEN' });
+  await expect(page.getByRole('status')).toHaveText('沒有符合條件的活動');
+  await brand.selectOption({ label: '全家' });
   await selectAll.check();
   await expect(olderBox).toBeChecked();
   await search.fill('80');
@@ -141,16 +151,23 @@ test('管理後台可依名稱或 ID 搜尋期別，全選只包含當下顯示�
   await expect(olderBox).not.toBeChecked();
   await selectAll.check();
   await switchLabel.click();
-  await expect(page.getByRole('status')).toHaveText('沒有符合搜尋條件的活動');
+  await expect(page.getByRole('status')).toHaveText('沒有符合條件的活動');
   await expect(page.getByRole('button', { name: /刪除已選/ })).toHaveCount(0);
 
   await page.getByRole('button', { name: '清除搜尋' }).click();
   await expect(search).toHaveValue('');
+  await brand.selectOption({ label: '未設定品牌' });
+  await expect(groups.locator('th[scope="rowgroup"]')).toHaveText(['未設定品牌 4 筆']);
+  await selectAll.check();
+  await expect(groups.getByRole('checkbox', { checked: true })).toHaveCount(4);
+  await brand.selectOption({ label: '全部品牌' });
   await expect(groups.getByRole('checkbox')).toHaveCount(9);
+  await expect(selectAll).not.toBeChecked();
+  await brand.selectOption({ label: '全家' });
   await search.fill('好咖日');
   await selectAll.check();
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: '刪除已選 (2)' }).click();
+  await page.getByRole('button', { name: '刪除已選 (1)' }).click();
   await expect(olderBox).toBeVisible();
   await expect(groups.getByRole('checkbox', { checked: true })).toHaveCount(0);
 
