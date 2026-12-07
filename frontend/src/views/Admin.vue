@@ -293,7 +293,11 @@
               <label for="location-search" class="label">搜尋地點名稱或地址</label>
               <input id="location-search" v-model="locationSearch" type="search" class="input h-12" />
             </div>
-            <MeetingRegionFields v-model:city="locationCity" v-model:district="locationDistrict" />
+            <MeetingRegionFields
+              v-model:city="locationCity"
+              v-model:district="locationDistrict"
+              :unmarked-value="unmarkedLocationCity"
+            />
           </div>
           <div v-if="hasLocationFilters" class="mb-4 flex items-center justify-between gap-3">
             <p class="text-sm text-gray-600" role="status">{{ visibleLocations.length }} 筆地點</p>
@@ -468,6 +472,7 @@ watch(visibleActivityIds, (ids) => {
   selectedActivityIds.value = selectedActivityIds.value.filter((id) => ids.has(id));
 }, { flush: 'sync' });
 const locations = ref<ManagedLocation[]>([]);
+const unmarkedLocationCity = 'unmarked';
 const locationSearch = ref('');
 const locationCity = ref('');
 const locationDistrict = ref('');
@@ -481,8 +486,9 @@ const hasLocationFilters = computed(() => Boolean(
 ));
 const visibleLocations = computed(() => {
   const query = normalizeLocationSearch(locationSearch.value);
+  const selectedCity = locationCity.value;
   return locations.value.filter(({ name, address, city, district }) =>
-    (!locationCity.value || city === locationCity.value) &&
+    (!selectedCity || (selectedCity === unmarkedLocationCity ? !city : city === selectedCity)) &&
     (!locationDistrict.value || district === locationDistrict.value) &&
     (!query || normalizeLocationSearch(name).includes(query) || normalizeLocationSearch(address).includes(query)),
   );

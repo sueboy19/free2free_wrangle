@@ -26,6 +26,8 @@ test('管理後台地點可合併縣市、行政區、名稱或地址搜尋', as
     { id: 3, name: '大安捷運站', address: '臺北市大安區信義路四段2號', city: '臺北市', district: '大安區' },
     { id: 2, name: '基隆海洋廣場', address: '基隆市中正區忠一路', city: '基隆市', district: '中正區' },
     { id: 1, name: '便利商店門市', address: '各門市', city: null, district: null },
+    { id: 5, name: '舊集合點', address: '中正區北平西路3號', city: null, district: null },
+    { id: 6, name: '市區集合點', address: '臺北市民生路1號', city: '臺北市', district: null },
   ].map((location) => ({ ...location, latitude: 25.04, longitude: 121.51 }));
   await page.addInitScript(() => {
     localStorage.setItem('auth_token', 'test-admin-token');
@@ -40,9 +42,9 @@ test('管理後台地點可合併縣市、行政區、名稱或地址搜尋', as
   const district = page.getByLabel('行政區', { exact: true });
   const search = page.getByRole('searchbox', { name: '搜尋地點名稱或地址' });
   const rows = page.getByRole('table').locator('tbody tr');
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(6);
   await expect(district).toBeDisabled();
-  await expect(page.getByText('地區未標記')).toBeVisible();
+  await expect(rows.getByText('地區未標記', { exact: true })).toHaveCount(2);
 
   await search.fill('台北車站');
   await expect(rows).toHaveCount(1);
@@ -63,8 +65,24 @@ test('管理後台地點可合併縣市、行政區、名稱或地址搜尋', as
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('基隆海洋廣場');
 
+  await district.selectOption('中正區');
+  await city.selectOption({ label: '地區未標記' });
+  await expect(district).toHaveValue('');
+  await expect(district).toBeDisabled();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.getByText('地區未標記', { exact: true })).toHaveCount(2);
+
+  await search.fill('便利商店');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('便利商店門市');
+  await search.fill('北平西路');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('舊集合點');
+  await search.fill('大安捷運站');
+  await expect(page.getByText('找不到符合條件的地點')).toBeVisible();
+
   await page.getByRole('button', { name: '清除篩選' }).click();
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(6);
   await expect(city).toHaveValue('');
   await expect(district).toBeDisabled();
   await expect(search).toHaveValue('');
