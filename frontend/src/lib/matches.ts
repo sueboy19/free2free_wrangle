@@ -37,6 +37,11 @@ export interface MatchQuery {
   cursor?: string;
 }
 
+export interface MeetingStore {
+  name: string;
+  address: string;
+}
+
 export function formatMeetingRegion(city?: string | null, district?: string | null) {
   return city && district ? `${city} ${district}` : '地區未標記';
 }

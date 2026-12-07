@@ -542,6 +542,64 @@ test.describe('咖啡開團確認', () => {
     });
     await expect(page).toHaveURL(/\/matches\/901$/);
   });
+
+  test('常用門市依品牌與地區搜尋，帶入後仍可手填新門市', async ({ page }) => {
+    await mockLogin(page, 'organizer');
+    const queries: Array<Record<string, string>> = [];
+    await page.route('**/activities?*', (route) => route.fulfill({ json: { data: [
+      { id: 901, title: '拿鐵買一送一', store_brand: '7-11', target_count: 2 },
+      { id: 902, title: '美式買一送一', store_brand: 'familymart', target_count: 2 },
+    ] } }));
+    await page.route('**/user/meeting-stores?*', (route) => {
+      const query = Object.fromEntries(new URL(route.request().url()).searchParams);
+      queries.push(query);
+      const matchingRegion = query.meeting_city === '臺北市' && query.meeting_district === '中正區';
+      if (!matchingRegion || query.brand !== '7-11') return route.fulfill({ json: { data: [] } });
+      const stores = [{ name: '臺北站前門市', address: '館前路1號' }, { name: '其他門市', address: '重慶南路2號' }];
+      const results = query.q ? stores.filter(({ name, address }) => (name + address).includes(query.q)) : stores;
+      return route.fulfill({ json: { data: results } });
+    });
+    await page.route('**/matches', (route) => route.fulfill({ json: { data: { id: 902 } } }));
+    await page.route('**/matches/902', (route) => route.fulfill({ json: { data: { id: 902, status: 'open' } } }));
+
+    await page.goto('/matches/create?activity_id=901');
+    const city = page.getByLabel('縣市');
+    const district = page.getByLabel('行政區');
+    const search = page.getByRole('searchbox', { name: '搜尋常用門市' });
+    const name = page.getByLabel('門市名稱');
+    const address = page.getByLabel('門市地址');
+    await expect(search).toHaveCount(0);
+    await city.selectOption('臺北市');
+    await district.selectOption('中正區');
+    const result = page.getByRole('button', { name: /臺北站前門市.*館前路1號/u });
+    await expect(result).toBeVisible();
+    await search.fill('館前');
+    await expect(page.getByRole('button', { name: /其他門市/u })).toHaveCount(0);
+    await expect.poll(() => queries.at(-1)).toEqual({ brand: '7-11', meeting_city: '臺北市', meeting_district: '中正區', q: '館前' });
+    await result.click();
+    await expect(name).toHaveValue('臺北站前門市');
+    await expect(address).toHaveValue('館前路1號');
+
+    await district.selectOption('大安區');
+    await expect(page.getByText('沒有符合的常用門市，可直接填寫門市資料。')).toBeVisible();
+    await expect(name).toHaveValue('');
+    await expect(address).toHaveValue('');
+    expect(queries.at(-1)).toEqual({ brand: '7-11', meeting_city: '臺北市', meeting_district: '大安區' });
+    await page.getByLabel('選擇活動').selectOption('902');
+    await district.selectOption('中正區');
+    await expect(page.getByText('沒有符合的常用門市，可直接填寫門市資料。')).toBeVisible();
+    expect(queries.at(-1)).toEqual({ brand: 'familymart', meeting_city: '臺北市', meeting_district: '中正區' });
+    await name.fill('手動填寫全家門市');
+    await address.fill('臺北市中正區手填地址');
+    await page.getByLabel('配對時間').fill('2099-05-08T20:30');
+    const submission = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname === '/matches');
+    await page.getByRole('button', { name: '創建配對' }).click();
+    expect((await submission).postDataJSON()).toMatchObject({
+      activity_id: 902, meeting_city: '臺北市', meeting_district: '中正區',
+      meeting_name: '手動填寫全家門市', meeting_address: '臺北市中正區手填地址',
+    });
+    await expect(page).toHaveURL(/\/matches\/902$/);
+  });
 });
 
 test.describe('用戶認證測試', () => {

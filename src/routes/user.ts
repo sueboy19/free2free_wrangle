@@ -9,6 +9,36 @@ const router = new Hono<{ Bindings: Env }>();
 
 // 硬上限：防止請求過多資料
 const MAX_MATCHES_PER_PAGE = 100;
+const MAX_MEETING_STORES = 10;
+
+router.get('/user/meeting-stores', authMiddleware, async (c) => {
+  const user = c.get('user' as never) as { id: number };
+  const brand = c.req.query('brand')?.trim();
+  const city = normalizeRegionName(c.req.query('meeting_city'));
+  const district = normalizeRegionName(c.req.query('meeting_district'));
+  const keyword = c.req.query('q')?.trim() ?? '';
+  if (!brand || brand.length > 100 || !districtsForCity(city).includes(district) || keyword.length > 120) {
+    throw Errors.validation('請選擇品牌與有效的見面地區，搜尋關鍵字最多 120 字');
+  }
+
+  c.header('Cache-Control', 'private, no-store');
+  const { results } = await c.env.DB.prepare(
+    `SELECT trim(m.meeting_name) AS name, trim(m.meeting_address) AS address
+     FROM matches m
+     JOIN activities a ON a.id = m.activity_id
+     WHERE m.organizer_id = ? AND m.status IN ('open', 'completed')
+       AND m.meeting_city = ? AND m.meeting_district = ?
+       AND trim(${matchActivityField('store_brand', false)}) = ?
+       AND trim(m.meeting_name) <> '' AND trim(m.meeting_address) <> ''
+       AND (instr(lower(m.meeting_name), lower(?)) > 0 OR instr(lower(m.meeting_address), lower(?)) > 0)
+     GROUP BY trim(m.meeting_name), trim(m.meeting_address)
+     ORDER BY max(m.id) DESC
+     LIMIT ?`,
+  ).bind(user.id, city, district, brand, keyword, keyword, MAX_MEETING_STORES)
+    .all<{ name: string; address: string }>();
+
+  return c.json({ data: results });
+});
 
 // 取得咖啡促銷活動列表（公開）
 router.get('/promotions', async (c) => {

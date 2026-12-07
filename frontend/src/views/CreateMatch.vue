@@ -53,6 +53,10 @@
               <MeetingRegionFields v-model:city="formData.meeting_city" v-model:district="formData.meeting_district" required />
             </div>
             <template v-if="selectedActivity.store_brand">
+              <MeetingStorePicker v-if="formData.meeting_city && formData.meeting_district"
+                :key="storeContext"
+                :brand="selectedActivity.store_brand" :city="formData.meeting_city" :district="formData.meeting_district"
+                @select="useMeetingStore" />
               <label class="block">
                 <span class="label">門市名稱 *</span>
                 <input v-model.trim="formData.meeting_name" class="input" maxlength="100" required />
@@ -158,16 +162,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { format } from 'date-fns';
-import { formatMeetingRegion } from '@/lib/matches';
+import { formatMeetingRegion, type MeetingStore } from '@/lib/matches';
 import { splitActivityProductName } from '@/lib/activityProductKeywords';
 import { groupRecurringActivities, readPromotionMetadata } from '@/lib/recurringActivities';
 import ApiService, { type Activity } from '@/services/api';
 import { useToast } from 'vue-toastification';
 import Navigation from '@/components/Navigation.vue';
 import MeetingRegionFields from '@/components/MeetingRegionFields.vue';
+import MeetingStorePicker from '@/components/MeetingStorePicker.vue';
 
 const router = useRouter();
 const route = useRoute();
@@ -227,6 +232,26 @@ const selectedActivity = computed(() => {
     activities.value.find((activity) => activity.id === parseInt(formData.value.activity_id)) ||
     null
   );
+});
+
+const storeContext = computed(() => JSON.stringify([
+  selectedActivity.value?.store_brand,
+  formData.value.meeting_city,
+  formData.value.meeting_district,
+]));
+let selectedStore: MeetingStore | undefined;
+
+function useMeetingStore(store: MeetingStore) {
+  selectedStore = store;
+  formData.value.meeting_name = store.name;
+  formData.value.meeting_address = store.address;
+}
+
+watch(storeContext, () => {
+  if (!selectedStore) return;
+  if (formData.value.meeting_name === selectedStore.name) formData.value.meeting_name = '';
+  if (formData.value.meeting_address === selectedStore.address) formData.value.meeting_address = '';
+  selectedStore = undefined;
 });
 
 const meetingName = computed(() => selectedActivity.value?.store_brand

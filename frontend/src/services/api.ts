@@ -1,5 +1,5 @@
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
-import type { Match, MatchQuery } from '@/lib/matches';
+import type { Match, MatchQuery, MeetingStore } from '@/lib/matches';
 import { useToast } from 'vue-toastification';
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
@@ -159,6 +159,15 @@ export class ApiService {
   // 配對相關
   static async getMatches(params?: MatchQuery, signal?: AbortSignal) {
     return apiClient.get<{ data: Match[]; next_cursor: string | null }>('/matches', { params, signal });
+  }
+
+  static async getMeetingStores(params: {
+    brand: string;
+    meeting_city: string;
+    meeting_district: string;
+    q?: string;
+  }, signal: AbortSignal) {
+    return apiClient.get<{ data: MeetingStore[] }>('/user/meeting-stores', { params, signal });
   }
 
   static async createMatch(matchData: {

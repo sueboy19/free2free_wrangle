@@ -176,6 +176,55 @@ describe('Coffee match workflow', () => {
     expect(unfiltered.data).toContainEqual(expect.objectContaining({ id: 1, meeting_city: null, meeting_district: null }));
   });
 
+  it('suggests only the organizer’s own previously used stores for the selected brand and region', async () => {
+    await applySql(`
+      UPDATE matches SET meeting_name='舊門市', meeting_address='無地區的地址' WHERE id=1;
+      INSERT INTO activities (id, title, target_count, location_id, created_by, store_brand)
+        VALUES (10, '全家優惠', 2, 1, 1, 'familymart');
+    `);
+    const storesUrl = (query: Record<string, string> = {}) => '/user/meeting-stores?' + new URLSearchParams({
+      brand: '7-11', ...taipeiRegion, ...query,
+    });
+    expect((await request(storesUrl())).status).toBe(401);
+    expect(await (await request(storesUrl(), organizer)).json()).toEqual({ data: [] });
+
+    const create = async (token: string, name: string, address: string, extras: Record<string, string | number> = {}) => {
+      const response = await request('/matches', token, 'POST', {
+        activity_id: 1, match_time: matchTime, ...taipeiRegion, meeting_name: name, meeting_address: address, ...extras,
+      });
+      expect(response.status).toBe(200);
+      return (await response.json<{ data: { id: number } }>()).data.id;
+    };
+    await create(organizer, '車站店', '北平西路3號');
+    await create(organizer, '公館店', '羅斯福路1號');
+    await create(organizer, '車站店', '北平西路3號');
+    await create(organizer, '大安店', '復興南路2號', { meeting_district: '大安區' });
+    await create(organizer, '全家站前店', '忠孝西路1號', { activity_id: 10 });
+    const cancelled = await create(organizer, '取消門市', '取消地址');
+    expect((await request(`/matches/${cancelled}/status`, organizer, 'PUT', { status: 'cancelled' })).status).toBe(200);
+    const otherOwner = await create(applicant, '其他人開團門市', '其他人的地址');
+    await env.DB.prepare(`INSERT INTO match_participants (match_id, user_id, status, joined_at)
+      VALUES (?, 1, 'approved', datetime('now'))`).bind(otherOwner).run();
+    expect(await (await request(`/matches/${otherOwner}`, organizer)).json()).toMatchObject({ data: { meeting_name: '其他人開團門市' } });
+    await env.DB.prepare("UPDATE activities SET store_brand = 'familymart' WHERE id = 1").run();
+
+    const stationStore = { name: '車站店', address: '北平西路3號' };
+    const stationStores = await request(storesUrl({ meeting_city: '台北市' }), organizer);
+    expect(stationStores.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await stationStores.json()).toEqual({ data: [stationStore, { name: '公館店', address: '羅斯福路1號' }] });
+    for (const q of ['車站', '北平西路']) {
+      expect(await (await request(storesUrl({ q }), organizer)).json()).toEqual({ data: [stationStore] });
+    }
+    expect(await (await request(storesUrl({ q: '%' }), organizer)).json()).toEqual({ data: [] });
+    expect(await (await request(storesUrl({ meeting_district: '大安區' }), organizer)).json())
+      .toEqual({ data: [{ name: '大安店', address: '復興南路2號' }] });
+    expect(await (await request(storesUrl({ brand: 'familymart' }), organizer)).json())
+      .toEqual({ data: [{ name: '全家站前店', address: '忠孝西路1號' }] });
+    expect(await (await request(storesUrl(), applicant)).json())
+      .toEqual({ data: [{ name: '其他人開團門市', address: '其他人的地址' }] });
+    expect((await request(storesUrl({ meeting_district: '板橋區' }), organizer)).status).toBe(400);
+  });
+
   it('returns HTTP errors with a stable code and a readable message', async () => {
     for (const query of ['limit=-1', 'limit=101', 'date=2099-02-30', 'cursor=invalid', 'location_id=1.5']) {
       const response = await request('/matches?' + query);
