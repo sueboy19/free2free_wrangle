@@ -65,6 +65,33 @@ describe('Coffee match workflow', () => {
     expect(applications.results).toEqual([{ status: 'approved' }]);
   });
 
+  it('identifies fixed meeting regions from existing addresses for admins only', async () => {
+    await applySql(`
+      INSERT INTO locations (id, name, address, latitude, longitude)
+      VALUES (2, '臺北車站', '１０００４１ 台北市 中正區北平西路3號', 25.04, 121.51),
+             (3, '基隆海洋廣場', '200基隆市中正區忠一路', 25.13, 121.74),
+             (4, '市區集合點', '新北市民生路1號', 25.02, 121.46),
+             (5, '舊集合點', '中正區北平西路3號', 25.04, 121.51);
+    `);
+    expect((await request('/admin/locations')).status).toBe(401);
+    expect((await request('/admin/locations', applicant)).status).toBe(403);
+    const response = await request('/admin/locations', organizer);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      total: 5,
+      data: [
+        { id: 5, city: null, district: null },
+        { id: 4, city: '新北市', district: null },
+        { id: 3, city: '基隆市', district: '中正區' },
+        { id: 2, city: '臺北市', district: '中正區', name: '臺北車站', address: '１０００４１ 台北市 中正區北平西路3號' },
+        { id: 1, city: null, district: null },
+      ],
+    });
+    expect(await (await request('/locations/2')).json()).toEqual({
+      data: { id: 2, name: '臺北車站', address: '１０００４１ 台北市 中正區北平西路3號', latitude: 25.04, longitude: 121.51 },
+    });
+  });
+
   it('rejects nonexistent activities, invalid calendar dates, past times and missing coffee meeting details', async () => {
     for (const [body, status] of [
       [{ activity_id: 99, match_time: matchTime }, 404],
@@ -222,6 +249,10 @@ describe('Coffee match workflow', () => {
       .toEqual({ data: [{ name: '全家站前店', address: '忠孝西路1號' }] });
     expect(await (await request(storesUrl(), applicant)).json())
       .toEqual({ data: [{ name: '其他人開團門市', address: '其他人的地址' }] });
+    expect(await (await request('/admin/locations', organizer)).json()).toMatchObject({
+      data: [{ id: 1, name: '通用門市' }],
+      total: 1,
+    });
     expect((await request(storesUrl({ meeting_district: '板橋區' }), organizer)).status).toBe(400);
   });
 

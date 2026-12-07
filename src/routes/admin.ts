@@ -3,6 +3,8 @@ import { Errors } from '../lib/errors';
 import { readJsonBody } from '../lib/json';
 import { activePromotionSql, syncCoffeePromotions } from '../lib/promotions';
 import { adminAuthMiddleware } from '../middleware/auth';
+import type { Location } from '../types';
+import { districtsForCity, normalizeRegionName, taiwanCities } from '../../shared/taiwanRegions';
 
 const router = new Hono<{ Bindings: Env }>();
 
@@ -79,8 +81,18 @@ router.post('/admin/locations', adminAuthMiddleware, async (c) => {
 });
 
 router.get('/admin/locations', adminAuthMiddleware, async (c) => {
-  const result = await c.env.DB.prepare('SELECT * FROM locations ORDER BY id DESC').all();
-  return c.json({ data: result.results || [], total: result.results?.length || 0 });
+  const { results } = await c.env.DB.prepare('SELECT * FROM locations ORDER BY id DESC').all<Location>();
+  const data = results.map((location) => {
+    const address = normalizeRegionName(location.address.normalize('NFKC'))
+      .replace(/\s+/gu, '')
+      .replace(/^\d{3}(?:\d{2,3})?/u, '');
+    const city = taiwanCities.find((name) => address.startsWith(name)) ?? null;
+    const district = city
+      ? districtsForCity(city).find((name) => address.startsWith(city + name)) ?? null
+      : null;
+    return { ...location, city, district };
+  });
+  return c.json({ data, total: data.length });
 });
 
 router.get('/admin/locations/:id', adminAuthMiddleware, async (c) => {

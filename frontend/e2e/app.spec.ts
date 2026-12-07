@@ -20,6 +20,59 @@ test('登入頁不提供 Instagram 登入', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Instagram/i })).toHaveCount(0);
 });
 
+test('管理後台地點可合併縣市、行政區、名稱或地址搜尋', async ({ page }) => {
+  const locations = [
+    { id: 4, name: '臺北車站東門', address: '100 台北市中正區北平西路3號', city: '臺北市', district: '中正區' },
+    { id: 3, name: '大安捷運站', address: '臺北市大安區信義路四段2號', city: '臺北市', district: '大安區' },
+    { id: 2, name: '基隆海洋廣場', address: '基隆市中正區忠一路', city: '基隆市', district: '中正區' },
+    { id: 1, name: '便利商店門市', address: '各門市', city: null, district: null },
+  ].map((location) => ({ ...location, latitude: 25.04, longitude: 121.51 }));
+  await page.addInitScript(() => {
+    localStorage.setItem('auth_token', 'test-admin-token');
+    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
+  });
+  await page.route('**/activities', (route) => route.fulfill({ json: { data: [] } }));
+  await page.route('**/admin/locations', (route) => route.fulfill({ json: { data: locations } }));
+  await page.goto('/admin');
+  await page.getByRole('button', { name: '地點管理' }).click();
+
+  const city = page.getByLabel('縣市', { exact: true });
+  const district = page.getByLabel('行政區', { exact: true });
+  const search = page.getByRole('searchbox', { name: '搜尋地點名稱或地址' });
+  const rows = page.getByRole('table').locator('tbody tr');
+  await expect(rows).toHaveCount(4);
+  await expect(district).toBeDisabled();
+  await expect(page.getByText('地區未標記')).toBeVisible();
+
+  await search.fill('台北車站');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('臺北車站東門');
+  await search.fill('信義路四段２號');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('大安捷運站');
+
+  await city.selectOption('臺北市');
+  await district.selectOption('中正區');
+  await expect(page.getByText('找不到符合條件的地點')).toBeVisible();
+  await search.fill('');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('臺北市 中正區');
+  await expect(rows.first().getByText('100 台北市中正區北平西路3號', { exact: true }).filter({ visible: true })).toBeVisible();
+  await city.selectOption('基隆市');
+  await expect(district).toHaveValue('');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('基隆海洋廣場');
+
+  await page.getByRole('button', { name: '清除篩選' }).click();
+  await expect(rows).toHaveCount(4);
+  await expect(city).toHaveValue('');
+  await expect(district).toBeDisabled();
+  await expect(search).toHaveValue('');
+  await page.getByRole('button', { name: '配對活動管理' }).click();
+  await page.getByRole('button', { name: '新增活動' }).click();
+  await expect(page.locator('select option').filter({ hasText: '便利商店門市' })).toHaveCount(1);
+});
+
 test('管理後台品牌篩選可搭配搜尋與舊期別，全選只包含可見結果', async ({ page }) => {
   const activity = (id: number, title: string, store_brand?: string | null) => ({
     id, title, store_brand, target_count: 2, location_name: '台北車站', creator_name: '測試管理員',
@@ -48,7 +101,7 @@ test('管理後台品牌篩選可搭配搜尋與舊期別，全選只包含可�
     localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
   });
   await page.route('**/activities', (route) => route.fulfill({ json: { data: empty ? [] : rows } }));
-  await page.route('**/locations', (route) => route.fulfill({ json: { data: [] } }));
+  await page.route('**/admin/locations', (route) => route.fulfill({ json: { data: [] } }));
   await page.route('**/admin/activities/batch-delete', (route) => {
     const { ids } = route.request().postDataJSON();
     expect(ids).toEqual([80]);

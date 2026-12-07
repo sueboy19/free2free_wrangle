@@ -288,47 +288,65 @@
 
         <!-- 地點列表 -->
         <div class="card">
-          <div v-if="locations.length === 0" class="text-center py-8">
-            <p class="text-gray-500">暫無地點</p>
+          <div class="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4 md:items-end">
+            <div class="col-span-2 min-w-0">
+              <label for="location-search" class="label">搜尋地點名稱或地址</label>
+              <input id="location-search" v-model="locationSearch" type="search" class="input h-12" />
+            </div>
+            <MeetingRegionFields v-model:city="locationCity" v-model:district="locationDistrict" />
+          </div>
+          <div v-if="hasLocationFilters" class="mb-4 flex items-center justify-between gap-3">
+            <p class="text-sm text-gray-600" role="status">{{ visibleLocations.length }} 筆地點</p>
+            <button type="button" class="btn-secondary" @click="clearLocationFilters">清除篩選</button>
+          </div>
+          <div v-if="visibleLocations.length === 0" class="text-center py-8">
+            <p class="text-gray-500">{{ hasLocationFilters ? '找不到符合條件的地點' : '暫無地點' }}</p>
           </div>
           <div v-else class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200">
               <thead class="bg-gray-50">
                 <tr>
                   <th
-                    class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
+                    class="px-3 py-3 text-left text-xs font-medium text-gray-500 md:px-6"
                   >
-                    地點名稱
+                    地點<span class="hidden md:inline">名稱</span>
                   </th>
                   <th
-                    class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
+                    class="hidden px-6 py-3 text-left text-xs font-medium text-gray-500 md:table-cell"
                   >
                     地址
                   </th>
                   <th
-                    class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
+                    class="hidden px-6 py-3 text-left text-xs font-medium text-gray-500 md:table-cell"
                   >
                     座標
                   </th>
                   <th
-                    class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
+                    class="px-3 py-3 text-left text-xs font-medium text-gray-500 md:px-6"
                   >
                     操作
                   </th>
                 </tr>
               </thead>
               <tbody class="bg-white divide-y divide-gray-200">
-                <tr v-for="location in locations" :key="location.id">
-                  <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                    {{ location.name }}
+                <tr v-for="location in visibleLocations" :key="location.id">
+                  <td class="px-3 py-4 text-sm text-gray-900 md:px-6">
+                    <div class="break-words font-medium">{{ location.name }}</div>
+                    <div class="mt-1 text-sm text-gray-600">
+                      {{ location.city || '地區未標記' }}{{ location.district ? ' ' + location.district : '' }}
+                    </div>
+                    <div class="mt-1 break-words text-gray-700 md:hidden">{{ location.address }}</div>
+                    <div class="mt-1 break-words text-xs text-gray-500 md:hidden">
+                      {{ location.latitude }}, {{ location.longitude }}
+                    </div>
                   </td>
-                  <td class="px-6 py-4 text-sm text-gray-500">
+                  <td class="hidden px-6 py-4 text-sm text-gray-500 md:table-cell">
                     {{ location.address }}
                   </td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                  <td class="hidden px-6 py-4 whitespace-nowrap text-sm text-gray-500 md:table-cell">
                     {{ location.latitude }}, {{ location.longitude }}
                   </td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                  <td class="px-3 py-4 whitespace-nowrap text-sm font-medium md:px-6">
                     <button
                       @click="editLocation(location)"
                       class="text-primary-600 hover:text-primary-900 mr-4"
@@ -355,9 +373,11 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, watch } from 'vue';
 import { useAuthStore } from '@/stores/auth';
-import ApiService, { type Activity } from '@/services/api';
+import ApiService, { type Activity, type ManagedLocation } from '@/services/api';
 import { useToast } from 'vue-toastification';
 import Navigation from '@/components/Navigation.vue';
+import MeetingRegionFields from '@/components/MeetingRegionFields.vue';
+import { normalizeRegionName } from '../../../shared/taiwanRegions';
 
 const authStore = useAuthStore();
 const toast = useToast();
@@ -447,7 +467,32 @@ const visibleActivityIds = computed(() => new Set(
 watch(visibleActivityIds, (ids) => {
   selectedActivityIds.value = selectedActivityIds.value.filter((id) => ids.has(id));
 }, { flush: 'sync' });
-const locations = ref<any[]>([]);
+const locations = ref<ManagedLocation[]>([]);
+const locationSearch = ref('');
+const locationCity = ref('');
+const locationDistrict = ref('');
+
+function normalizeLocationSearch(value: string) {
+  return normalizeRegionName(value.normalize('NFKC')).toLowerCase().replace(/\s+/gu, '');
+}
+
+const hasLocationFilters = computed(() => Boolean(
+  normalizeLocationSearch(locationSearch.value) || locationCity.value || locationDistrict.value,
+));
+const visibleLocations = computed(() => {
+  const query = normalizeLocationSearch(locationSearch.value);
+  return locations.value.filter(({ name, address, city, district }) =>
+    (!locationCity.value || city === locationCity.value) &&
+    (!locationDistrict.value || district === locationDistrict.value) &&
+    (!query || normalizeLocationSearch(name).includes(query) || normalizeLocationSearch(address).includes(query)),
+  );
+});
+
+function clearLocationFilters() {
+  locationSearch.value = '';
+  locationCity.value = '';
+  locationDistrict.value = '';
+}
 
 const activityForm = ref({
   title: '',
@@ -480,7 +525,7 @@ const loadActivities = async () => {
 // 載入地點列表
 const loadLocations = async () => {
   try {
-    const response = await ApiService.getLocations();
+    const response = await ApiService.getAdminLocations();
     locations.value = Array.isArray(response.data?.data) ? response.data.data : [];
   } catch (error) {
     console.error('載入地點失敗:', error);

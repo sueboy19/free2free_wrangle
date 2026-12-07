@@ -38,6 +38,16 @@ export interface ActivityIdentity {
   promotion_starts_at?: string | null;
 }
 
+export interface ManagedLocation {
+  id: number;
+  name: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  city: string | null;
+  district: string | null;
+}
+
 export interface Activity extends ActivityIdentity {
   target_count: number;
   promotion_ends_at?: string | null;
@@ -138,6 +148,10 @@ export class ApiService {
   // 地點管理
   static async getLocations() {
     return apiClient.get('/locations');
+  }
+
+  static async getAdminLocations() {
+    return apiClient.get<{ data: ManagedLocation[]; total: number }>('/admin/locations');
   }
 
   static async getLocation(id: number) {
