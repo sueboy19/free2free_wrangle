@@ -20,7 +20,7 @@ test('登入頁不提供 Instagram 登入', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Instagram/i })).toHaveCount(0);
 });
 
-test('管理後台可顯示舊期別，全選只包含當下顯示的活動', async ({ page }) => {
+test('管理後台可依名稱或 ID 搜尋期別，全選只包含當下顯示的活動', async ({ page }) => {
   const activity = (id: number, title: string, store_brand?: string | null) => ({
     id, title, store_brand, target_count: 2, location_name: '台北車站', creator_name: '測試管理員',
   });
@@ -51,8 +51,7 @@ test('管理後台可顯示舊期別，全選只包含當下顯示的活動', as
   await page.route('**/locations', (route) => route.fulfill({ json: { data: [] } }));
   await page.route('**/admin/activities/batch-delete', (route) => {
     const { ids } = route.request().postDataJSON();
-    expect(ids).toEqual(expect.arrayContaining([80, 81, 83, 84, 85, 86, 87, 89, 91]));
-    expect(ids).toHaveLength(9);
+    expect([...ids].sort((a, b) => a - b)).toEqual([80, 89]);
     rows = rows.filter((activity) => !ids.includes(activity.id));
     return route.fulfill({ json: { success: true, deleted: ids.length } });
   });
@@ -118,9 +117,40 @@ test('管理後台可顯示舊期別，全選只包含當下顯示的活動', as
   await switchLabel.click();
   await selectAll.uncheck();
   await expect(groups.getByRole('checkbox', { checked: true })).toHaveCount(0);
+
+  const search = page.getByRole('searchbox', { name: '搜尋活動名稱或 ID' });
+  await search.fill(' 好咖日 ');
+  await expect(groups.locator('th[scope="rowgroup"]')).toHaveText(['7-ELEVEN 1 筆', '全家 1 筆']);
+  await selectAll.check();
+  await expect(groups.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  await search.fill('＃８２');
+  await expect(page.getByRole('status')).toHaveText('沒有符合搜尋條件的活動');
+  await expect(table).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /刪除已選/ })).toHaveCount(0);
+
+  await switchLabel.click();
+  await expect(groups.locator('th[scope="rowgroup"]')).toHaveText(['全家 1 筆']);
+  await expect(olderBox).toBeVisible();
+  await expect(latestBox).toHaveCount(0);
+  await selectAll.check();
+  await expect(olderBox).toBeChecked();
+  await search.fill('80');
+  await expect(latestBox).toBeVisible();
+  await expect(latestBox).not.toBeChecked();
+  await search.fill('#82');
+  await expect(olderBox).not.toBeChecked();
+  await selectAll.check();
+  await switchLabel.click();
+  await expect(page.getByRole('status')).toHaveText('沒有符合搜尋條件的活動');
+  await expect(page.getByRole('button', { name: /刪除已選/ })).toHaveCount(0);
+
+  await page.getByRole('button', { name: '清除搜尋' }).click();
+  await expect(search).toHaveValue('');
+  await expect(groups.getByRole('checkbox')).toHaveCount(9);
+  await search.fill('好咖日');
   await selectAll.check();
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: '刪除已選 (9)' }).click();
+  await page.getByRole('button', { name: '刪除已選 (2)' }).click();
   await expect(olderBox).toBeVisible();
   await expect(groups.getByRole('checkbox', { checked: true })).toHaveCount(0);
 

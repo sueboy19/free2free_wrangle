@@ -120,14 +120,24 @@
 
         <!-- 活動列表 -->
         <div class="card">
-          <label v-if="activities.length > 0" class="mb-4 inline-flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium text-slate-800">
-            <input v-model="showOlderActivities" type="checkbox" role="switch" class="peer sr-only" />
-            <span aria-hidden="true" class="relative h-6 w-11 shrink-0 rounded-full bg-slate-500 transition-colors after:absolute after:start-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-transform after:content-[''] peer-checked:bg-primary-700 peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2"></span>
-            顯示舊期別
-          </label>
+          <div v-if="activities.length > 0" class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
+            <div class="w-full max-w-md">
+              <label for="admin-activity-search" class="label">搜尋活動名稱或 ID</label>
+              <div class="flex items-center gap-2">
+                <input id="admin-activity-search" v-model="activitySearch" type="search" class="input min-w-0" placeholder="例如 好咖日 或 #51" />
+                <button v-if="activitySearch" type="button" class="btn-secondary shrink-0 whitespace-nowrap" @click="activitySearch = ''">清除搜尋</button>
+              </div>
+            </div>
+            <label class="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-3 text-sm font-medium text-slate-800">
+              <input v-model="showOlderActivities" type="checkbox" role="switch" class="peer sr-only" />
+              <span aria-hidden="true" class="relative h-6 w-11 shrink-0 rounded-full bg-slate-500 transition-colors after:absolute after:start-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-transform after:content-[''] peer-checked:bg-primary-700 peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2"></span>
+              顯示舊期別
+            </label>
+          </div>
           <div v-if="activities.length === 0" class="text-center py-8">
             <p class="text-gray-500">暫無配對活動</p>
           </div>
+          <p v-else-if="visibleActivityGroups.length === 0" class="py-8 text-center text-gray-500" role="status">沒有符合搜尋條件的活動</p>
           <div v-else class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200">
               <thead class="bg-gray-50">
@@ -162,7 +172,7 @@
                   </th>
                 </tr>
               </thead>
-              <tbody v-for="group in activityGroups" :key="group.brand" class="bg-white divide-y divide-gray-200">
+              <tbody v-for="group in visibleActivityGroups" :key="group.brand" class="bg-white divide-y divide-gray-200">
                 <tr>
                   <th scope="rowgroup" colspan="6" class="px-4 py-2.5 text-left text-sm font-semibold"
                     :class="group.brand === '7-11' ? 'bg-amber-50 text-amber-900' : group.brand === 'familymart' ? 'bg-emerald-50 text-emerald-900' : 'bg-slate-100 text-slate-800'"
@@ -349,6 +359,7 @@ const activeTab = ref('activities');
 const showActivityForm = ref(false);
 const showLocationForm = ref(false);
 const showOlderActivities = ref(false);
+const activitySearch = ref('');
 const selectedActivityIds = ref<number[]>([]);
 
 const activities = ref<Activity[]>([]);
@@ -405,8 +416,20 @@ const activityGroups = computed(() => {
       }),
   })).filter((group) => group.activities.length > 0);
 });
+const visibleActivityGroups = computed(() => {
+  const query = activitySearch.value.normalize('NFKC').trim().toLowerCase();
+  if (!query) return activityGroups.value;
+
+  const id = /^#?\s*(\d+)$/u.exec(query)?.[1];
+  return activityGroups.value.map((group) => ({
+    ...group,
+    activities: group.activities.filter(({ activity }) => id !== undefined
+      ? activity.id === Number(id)
+      : activity.title.normalize('NFKC').toLowerCase().includes(query)),
+  })).filter((group) => group.activities.length > 0);
+});
 const visibleActivityIds = computed(() => new Set(
-  activityGroups.value.flatMap((group) => group.activities.map(({ activity }) => activity.id)),
+  visibleActivityGroups.value.flatMap((group) => group.activities.map(({ activity }) => activity.id)),
 ));
 watch(visibleActivityIds, (ids) => {
   selectedActivityIds.value = selectedActivityIds.value.filter((id) => ids.has(id));
