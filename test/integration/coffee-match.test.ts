@@ -92,6 +92,48 @@ describe('Coffee match workflow', () => {
     });
   });
 
+  it('updates an unmarked location in place and preserves its linked activities', async () => {
+    const path = '/admin/locations/1';
+    const changes = { address: '北平西路3號', city: '台北市', district: '中正區' };
+    expect((await request(path, undefined, 'PUT', changes)).status).toBe(401);
+    expect((await request(path, applicant, 'PUT', changes)).status).toBe(403);
+    expect((await request('/admin/locations/99', organizer, 'PUT', changes)).status).toBe(404);
+
+    for (const invalid of [
+      { ...changes, district: '板橋區' },
+      { ...changes, district: undefined },
+      { ...changes, address: '  ' },
+      { ...changes, address: '臺北市中正區' },
+      { ...changes, address: '臺中市東區台灣大道1號' },
+      { ...changes, address: '大安區信義路1號' },
+      { ...changes, id: 99 },
+    ]) {
+      expect((await request(path, organizer, 'PUT', invalid)).status).toBe(400);
+    }
+    expect(await (await request('/locations/1')).json()).toMatchObject({ data: { address: '全台門市' } });
+
+    const taggedLocation = {
+      id: 1, name: '通用門市', address: '臺北市中正區北平西路3號', latitude: 0, longitude: 0,
+      city: '臺北市', district: '中正區',
+    };
+    const updated = await request(path, organizer, 'PUT', changes);
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toEqual({ data: taggedLocation });
+    expect(await (await request(path, organizer, 'PUT', changes)).json()).toEqual({ data: taggedLocation });
+    expect(await (await request('/admin/locations', organizer)).json()).toEqual({ total: 1, data: [taggedLocation] });
+    expect(await (await request('/activities/1')).json()).toMatchObject({
+      data: { location_id: 1, location_address: taggedLocation.address },
+    });
+
+    const fullAddress = '１０００４１ 台北市 中正區北平西路4號';
+    expect(await (await request(path, organizer, 'PUT', { ...changes, address: fullAddress })).json()).toMatchObject({
+      data: { id: 1, address: fullAddress, city: '臺北市', district: '中正區' },
+    });
+    expect(await (await request(path, organizer, 'PUT', { name: '車站集合點' })).json()).toMatchObject({
+      data: { id: 1, name: '車站集合點', address: fullAddress },
+    });
+  });
+
   it('rejects nonexistent activities, invalid calendar dates, past times and missing coffee meeting details', async () => {
     for (const [body, status] of [
       [{ activity_id: 99, match_time: matchTime }, 404],

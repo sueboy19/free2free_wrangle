@@ -238,50 +238,77 @@
       <div v-if="activeTab === 'locations' && !isLoading">
         <div class="mb-4 flex justify-between items-center">
           <h2 class="text-lg font-semibold">地點列表</h2>
-          <button @click="showLocationForm = !showLocationForm" class="btn-primary">
+          <button type="button" :disabled="isSubmitting" @click="toggleLocationForm" class="btn-primary">
             {{ showLocationForm ? '取消' : '新增地點' }}
           </button>
         </div>
 
-        <!-- 新增地點表單 -->
+        <!-- 地點表單 -->
         <div v-if="showLocationForm" class="card mb-6">
-          <h3 class="text-lg font-semibold mb-4">新增地點</h3>
-          <form @submit.prevent="createLocation">
+          <h3 id="location-form-title" ref="locationFormHeading" tabindex="-1" class="text-lg font-semibold mb-4">
+            {{ editingLocationId !== null ? '編輯地點' : '新增地點' }}
+          </h3>
+          <form aria-labelledby="location-form-title" @submit.prevent="saveLocation">
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label class="label">地點名稱 *</label>
-                <input v-model="locationForm.name" type="text" class="input" required />
-              </div>
               <div class="md:col-span-2">
-                <label class="label">地址 *</label>
-                <input v-model="locationForm.address" type="text" class="input" required />
+                <label for="location-form-name" class="label">地點名稱 *</label>
+                <input id="location-form-name" v-model.trim="locationForm.name" type="text" class="input" required />
+              </div>
+              <MeetingRegionFields
+                v-if="editingLocationId !== null"
+                v-model:city="locationFormCity"
+                v-model:district="locationFormDistrict"
+                id-prefix="location-form"
+                required
+              />
+              <div class="md:col-span-2">
+                <label for="location-form-address" class="label">地址 *</label>
+                <input
+                  id="location-form-address"
+                  v-model.trim="locationForm.address"
+                  type="text"
+                  class="input"
+                  required
+                  :aria-describedby="editingLocationId !== null ? 'location-form-address-hint' : undefined"
+                />
+                <p v-if="editingLocationId !== null" id="location-form-address-hint" class="mt-1 text-sm text-gray-600">
+                  可輸入完整地址，或只填路名、門牌等詳細地址。
+                </p>
               </div>
               <div>
-                <label class="label">緯度 *</label>
+                <label for="location-form-latitude" class="label">緯度 *</label>
                 <input
-                  v-model="locationForm.latitude"
+                  id="location-form-latitude"
+                  v-model.number="locationForm.latitude"
                   type="number"
-                  step="0.000001"
+                  step="any"
                   class="input"
                   required
                 />
               </div>
               <div>
-                <label class="label">經度 *</label>
+                <label for="location-form-longitude" class="label">經度 *</label>
                 <input
-                  v-model="locationForm.longitude"
+                  id="location-form-longitude"
+                  v-model.number="locationForm.longitude"
                   type="number"
-                  step="0.000001"
+                  step="any"
                   class="input"
                   required
                 />
               </div>
             </div>
             <div class="flex space-x-4 mt-4">
-              <button type="submit" :disabled="isSubmitting" class="btn-primary">
-                {{ isSubmitting ? '建立中...' : '建立地點' }}
+              <button
+                type="submit"
+                :disabled="isSubmitting || (editingLocationId !== null && (!locationFormCity || !locationFormDistrict))"
+                class="btn-primary"
+              >
+                {{ isSubmitting ? '儲存中…' : editingLocationId !== null ? '儲存地點' : '建立地點' }}
               </button>
-              <button type="button" @click="resetLocationForm" class="btn-secondary">重置</button>
+              <button type="button" :disabled="isSubmitting" @click="resetLocationForm" class="btn-secondary">
+                {{ editingLocationId !== null ? '取消編輯' : '重置' }}
+              </button>
             </div>
           </form>
         </div>
@@ -352,12 +379,14 @@
                   </td>
                   <td class="px-3 py-4 whitespace-nowrap text-sm font-medium md:px-6">
                     <button
+                      :disabled="isSubmitting"
                       @click="editLocation(location)"
                       class="text-primary-600 hover:text-primary-900 mr-4"
                     >
                       編輯
                     </button>
                     <button
+                      :disabled="isSubmitting"
                       @click="deleteLocation(location.id)"
                       class="text-red-600 hover:text-red-900"
                     >
@@ -375,7 +404,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, watch } from 'vue';
+import { computed, nextTick, ref, onMounted, watch } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import ApiService, { type Activity, type ManagedLocation } from '@/services/api';
 import { useToast } from 'vue-toastification';
@@ -392,6 +421,8 @@ const isImporting = ref(false);
 const activeTab = ref('activities');
 const showActivityForm = ref(false);
 const showLocationForm = ref(false);
+const editingLocationId = ref<number | null>(null);
+const locationFormHeading = ref<HTMLHeadingElement | null>(null);
 const showOlderActivities = ref(false);
 const activitySearch = ref('');
 const selectedActivityBrand = ref<string | null>(null);
@@ -513,6 +544,8 @@ const locationForm = ref({
   latitude: 0,
   longitude: 0,
 });
+const locationFormCity = ref('');
+const locationFormDistrict = ref('');
 
 // 載入活動列表
 const loadActivities = async () => {
@@ -566,17 +599,27 @@ const resetActivityForm = () => {
   showActivityForm.value = false;
 };
 
-// 創建地點
-const createLocation = async () => {
+const saveLocation = async () => {
+  if (isSubmitting.value) return;
+  const id = editingLocationId.value;
   try {
     isSubmitting.value = true;
-    await ApiService.createLocation(locationForm.value);
-    toast.success('地點建立成功');
-    await loadLocations();
+    if (id !== null) {
+      const { data: { data: updated } } = await ApiService.updateLocation(id, {
+        ...locationForm.value,
+        city: locationFormCity.value,
+        district: locationFormDistrict.value,
+      });
+      locations.value = locations.value.map((location) => location.id === id ? updated : location);
+      toast.success('地點更新成功');
+    } else {
+      await ApiService.createLocation(locationForm.value);
+      toast.success('地點建立成功');
+      await loadLocations();
+    }
     resetLocationForm();
   } catch (error) {
-    console.error('建立地點失敗:', error);
-    toast.error('建立地點失敗');
+    toast.error(error instanceof Error ? error.message : '儲存地點失敗');
   } finally {
     isSubmitting.value = false;
   }
@@ -590,7 +633,15 @@ const resetLocationForm = () => {
     latitude: 0,
     longitude: 0,
   };
+  editingLocationId.value = null;
+  locationFormCity.value = '';
+  locationFormDistrict.value = '';
   showLocationForm.value = false;
+};
+
+const toggleLocationForm = () => {
+  if (showLocationForm.value) resetLocationForm();
+  else showLocationForm.value = true;
 };
 
 // 刪除活動
@@ -664,9 +715,14 @@ const editActivity = (activity: any) => {
 };
 
 // 編輯地點
-const editLocation = (location: any) => {
-  locationForm.value = { ...location };
+const editLocation = async ({ id, name, address, latitude, longitude, city, district }: ManagedLocation) => {
+  editingLocationId.value = id;
+  locationForm.value = { name, address, latitude, longitude };
+  locationFormCity.value = city ?? '';
+  locationFormDistrict.value = district ?? '';
   showLocationForm.value = true;
+  await nextTick();
+  locationFormHeading.value?.focus();
 };
 
 onMounted(async () => {

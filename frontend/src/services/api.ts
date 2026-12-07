@@ -162,8 +162,11 @@ export class ApiService {
     return apiClient.post('/admin/locations', locationData);
   }
 
-  static async updateLocation(id: number, locationData: any) {
-    return apiClient.put(`/admin/locations/${id}`, locationData);
+  static async updateLocation(
+    id: number,
+    locationData: Omit<ManagedLocation, 'id' | 'city' | 'district'> & { city: string; district: string },
+  ) {
+    return apiClient.put<{ data: ManagedLocation }>(`/admin/locations/${id}`, locationData);
   }
 
   static async deleteLocation(id: number) {

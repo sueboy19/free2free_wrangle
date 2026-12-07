@@ -4,10 +4,40 @@ import { readJsonBody } from '../lib/json';
 import { activePromotionSql, syncCoffeePromotions } from '../lib/promotions';
 import { adminAuthMiddleware } from '../middleware/auth';
 import type { Location } from '../types';
-import { districtsForCity, normalizeRegionName, taiwanCities } from '../../shared/taiwanRegions';
+import { districtsForCity, normalizeRegionName, taiwanCities, taiwanDistricts } from '../../shared/taiwanRegions';
 
 const router = new Hono<{ Bindings: Env }>();
+const districtNames = [...new Set(Object.values(taiwanDistricts).flat())];
 
+function splitLocationAddress(address: string) {
+  const compact = address.normalize('NFKC').replace(/\s+/gu, '');
+  const postalCode = compact.match(/^\d{3}(?:\d{2,3})?/u)?.[0] ?? '';
+  const localAddress = compact.slice(postalCode.length);
+  const normalized = normalizeRegionName(localAddress);
+  const city = taiwanCities.find((name) => normalized.startsWith(name)) ?? null;
+  return { postalCode, city, remainder: localAddress.slice(city?.length ?? 0) };
+}
+
+function withLocationRegion(location: Location) {
+  const { city, remainder } = splitLocationAddress(location.address);
+  const normalized = normalizeRegionName(remainder);
+  const district = city
+    ? districtsForCity(city).find((name) => normalized.startsWith(name)) ?? null
+    : null;
+  return { ...location, city, district };
+}
+
+function addressWithRegion(address: string, city: string, district: string) {
+  const { postalCode, city: addressCity, remainder } = splitLocationAddress(address);
+  const normalized = normalizeRegionName(remainder);
+  const addressDistrict = districtNames.find((name) => normalized.startsWith(name));
+  if ((addressCity && addressCity !== city) || (addressDistrict && addressDistrict !== district)) {
+    throw Errors.validation('地址中的縣市或行政區與選擇的地區不符');
+  }
+  const street = remainder.slice(addressDistrict?.length ?? 0);
+  if (!street) throw Errors.validation('請填寫縣市及行政區以外的地址');
+  return addressCity && addressDistrict ? address : postalCode + city + district + street;
+}
 
 // Public endpoint to get all activities (no auth required)
 router.get('/activities', async (c) => {
@@ -82,16 +112,7 @@ router.post('/admin/locations', adminAuthMiddleware, async (c) => {
 
 router.get('/admin/locations', adminAuthMiddleware, async (c) => {
   const { results } = await c.env.DB.prepare('SELECT * FROM locations ORDER BY id DESC').all<Location>();
-  const data = results.map((location) => {
-    const address = normalizeRegionName(location.address.normalize('NFKC'))
-      .replace(/\s+/gu, '')
-      .replace(/^\d{3}(?:\d{2,3})?/u, '');
-    const city = taiwanCities.find((name) => address.startsWith(name)) ?? null;
-    const district = city
-      ? districtsForCity(city).find((name) => address.startsWith(city + name)) ?? null
-      : null;
-    return { ...location, city, district };
-  });
+  const data = results.map(withLocationRegion);
   return c.json({ data, total: data.length });
 });
 
@@ -108,25 +129,42 @@ router.get('/admin/locations/:id', adminAuthMiddleware, async (c) => {
 
 router.put('/admin/locations/:id', adminAuthMiddleware, async (c) => {
   const id = c.req.param('id');
-  const body = await readJsonBody(c.req);
+  const { city, district, ...fields } = await readJsonBody(c.req);
 
-  const updates: string[] = [];
-  const values: any[] = [];
-
-  for (const [key, value] of Object.entries(body)) {
-    updates.push(`${key} = ?`);
-    values.push(value);
+  for (const [key, value] of Object.entries(fields)) {
+    switch (key) {
+      case 'name':
+      case 'address':
+        if (typeof value !== 'string' || !value.trim()) throw Errors.validation('請填寫地點名稱與地址');
+        fields[key] = value.trim();
+        break;
+      case 'latitude':
+      case 'longitude':
+        if (typeof value !== 'number' || !Number.isFinite(value)) throw Errors.validation('請填寫有效的座標');
+        break;
+      default:
+        throw Errors.validation('地點欄位無法更新');
+    }
   }
 
-  if (updates.length > 0) {
-    await c.env.DB.prepare(`UPDATE locations SET ${updates.join(', ')} WHERE id = ?`)
-      .bind(...values, id)
-      .run();
+  if (city !== undefined || district !== undefined) {
+    const selectedCity = normalizeRegionName(city);
+    const selectedDistrict = normalizeRegionName(district);
+    if (!districtsForCity(selectedCity).includes(selectedDistrict)) {
+      throw Errors.validation('請選擇有效的縣市及行政區');
+    }
+    if (typeof fields.address !== 'string') throw Errors.validation('請填寫地址');
+    fields.address = addressWithRegion(fields.address, selectedCity, selectedDistrict);
   }
 
-  const location = await c.env.DB.prepare('SELECT * FROM locations WHERE id = ?').bind(id).first();
+  const updates = Object.keys(fields).map((key) => `${key} = ?`);
+  const location = updates.length
+    ? await c.env.DB.prepare(`UPDATE locations SET ${updates.join(', ')} WHERE id = ? RETURNING *`)
+      .bind(...Object.values(fields), id).first<Location>()
+    : await c.env.DB.prepare('SELECT * FROM locations WHERE id = ?').bind(id).first<Location>();
 
-  return c.json({ data: location });
+  if (!location) throw Errors.notFound('Location');
+  return c.json({ data: withLocationRegion(location) });
 });
 
 router.delete('/admin/locations/:id', adminAuthMiddleware, async (c) => {

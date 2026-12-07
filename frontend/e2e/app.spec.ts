@@ -91,6 +91,86 @@ test('管理後台地點可合併縣市、行政區、名稱或地址搜尋', as
   await expect(page.locator('select option').filter({ hasText: '便利商店門市' })).toHaveCount(1);
 });
 
+test('管理後台補填地區會儲存原地點並更新未標記與地區篩選結果', async ({ page }) => {
+  const original = {
+    id: 5, name: '舊集合點', address: '地點待補', latitude: 25.0479012, longitude: 121.517,
+    city: null, district: null,
+  };
+  const updated = { ...original, address: '臺北市中正區北平西路3號', city: '臺北市', district: '中正區' };
+  const other = { ...original, id: 6, name: '其他未標記集合點' };
+  let saved = original as typeof original | typeof updated;
+  let updateRequests = 0;
+  let createRequests = 0;
+  await page.addInitScript(() => {
+    localStorage.setItem('auth_token', 'test-admin-token');
+    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
+  });
+  await page.route('**/activities', (route) => route.fulfill({ json: { data: [] } }));
+  await page.route('**/admin/locations', (route) => {
+    if (route.request().method() === 'POST') createRequests++;
+    return route.fulfill({ json: { data: [saved, other], total: 2 } });
+  });
+  await page.route('**/admin/locations/5', (route) => {
+    expect(route.request().method()).toBe('PUT');
+    const body = route.request().postDataJSON();
+    expect(body).toEqual({
+      name: original.name, latitude: original.latitude, longitude: original.longitude,
+      city: updated.city, district: updated.district,
+      address: updateRequests === 0 ? '臺中市東區台灣大道1號' : '北平西路3號',
+    });
+    if (++updateRequests === 1) {
+      return route.fulfill({
+        status: 400, json: { error: '地址中的縣市或行政區與選擇的地區不符', code: 'VALIDATION_ERROR' },
+      });
+    }
+    saved = updated;
+    return route.fulfill({ json: { data: saved } });
+  });
+
+  await page.goto('/admin');
+  await page.getByRole('button', { name: '地點管理' }).click();
+  const filterCity = page.locator('#meeting-city');
+  const filterDistrict = page.locator('#meeting-district');
+  const rows = page.getByRole('table').locator('tbody tr');
+  await filterCity.selectOption({ label: '地區未標記' });
+  await expect(rows).toHaveCount(2);
+  await rows.filter({ has: page.getByText(original.name, { exact: true }) }).getByRole('button', { name: '編輯' }).click();
+
+  const form = page.getByRole('form', { name: '編輯地點' });
+  const name = form.getByLabel('地點名稱 *', { exact: true });
+  const city = form.getByLabel('縣市 *', { exact: true });
+  const district = form.getByLabel('行政區 *', { exact: true });
+  const address = form.getByLabel('地址 *', { exact: true });
+  const save = form.getByRole('button', { name: '儲存地點' });
+  await expect(name).toHaveValue(original.name);
+  await expect(address).toHaveValue(original.address);
+  await expect(save).toBeDisabled();
+  await city.selectOption('臺北市');
+  await district.selectOption('中正區');
+  await address.fill('臺中市東區台灣大道1號');
+  await save.click();
+  await expect(page.getByText('地址中的縣市或行政區與選擇的地區不符', { exact: true })).toBeVisible();
+  await expect(address).toHaveValue('臺中市東區台灣大道1號');
+  await expect(rows).toHaveCount(2);
+  await address.fill('北平西路3號');
+  await save.click();
+  await expect(form).toHaveCount(0);
+  await expect(filterCity.locator('option:checked')).toHaveText('地區未標記');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText(other.name);
+
+  await filterCity.selectOption('臺北市');
+  await filterDistrict.selectOption('中正區');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText(updated.name);
+  await expect(rows.first().getByText(updated.address, { exact: true }).filter({ visible: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: '地點管理' }).click();
+  await expect(rows).toHaveCount(2);
+  expect(updateRequests).toBe(2);
+  expect(createRequests).toBe(0);
+});
+
 test('管理後台品牌篩選可搭配搜尋與舊期別，全選只包含可見結果', async ({ page }) => {
   const activity = (id: number, title: string, store_brand?: string | null) => ({
     id, title, store_brand, target_count: 2, location_name: '台北車站', creator_name: '測試管理員',
