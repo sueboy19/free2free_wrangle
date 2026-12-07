@@ -88,7 +88,13 @@ export async function createMatch(page, activityName: string, date: string) {
   await page.waitForTimeout(500);
 
   // 選擇活動
-  await page.locator('select[name="activity"]').selectOption({ label: activityName });
+  const [title, location] = activityName.split(' - ');
+  const option = page.locator('select[name="activity"] option').filter({ hasText: title });
+  await page.locator('select[name="activity"]').selectOption(await option.getAttribute('value'));
+  const regions = { 台北車站: ['臺北市', '中正區'], 新北板橋: ['新北市', '板橋區'], 台中車站: ['臺中市', '東區'] };
+  const [city, district] = regions[location];
+  await page.getByLabel('縣市').selectOption(city);
+  await page.getByLabel('行政區').selectOption(district);
 
   // 輸入日期
   await page.locator('input[type="datetime-local"]').fill(date);

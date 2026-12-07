@@ -156,6 +156,8 @@ async function runTest() {
     const match = await createMatch(user1Token, {
       activity_id: 1, // 假設存在 activity_id=1
       match_time: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
+      meeting_city: '臺北市',
+      meeting_district: '中正區',
     });
     console.log(`✓ 配對創建成功 (ID: ${match.id})`);
 

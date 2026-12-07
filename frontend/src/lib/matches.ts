@@ -5,10 +5,13 @@ export interface Match {
   match_time: string;
   status: string;
   participation_status?: string | null;
+  meeting_city?: string | null;
+  meeting_district?: string | null;
   activity?: {
     id: number;
     title: string;
     target_count: number;
+    store_brand?: string | null;
     description?: string;
     location?: {
       id: number;
@@ -28,7 +31,12 @@ export interface Match {
 export interface MatchQuery {
   limit?: number;
   q?: string;
-  location_id?: string;
+  meeting_city?: string;
+  meeting_district?: string;
   date?: string;
   cursor?: string;
+}
+
+export function formatMeetingRegion(city?: string | null, district?: string | null) {
+  return city && district ? `${city} ${district}` : '地區未標記';
 }

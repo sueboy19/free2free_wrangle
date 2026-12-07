@@ -98,7 +98,7 @@ export async function createMatch(
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(matchData),
+    body: JSON.stringify({ ...matchData, meeting_city: '臺北市', meeting_district: '中正區' }),
   });
   console.log('[createMatch] Response status:', response.status);
   console.log('[createMatch] Response headers:', Object.fromEntries(response.headers.entries()));

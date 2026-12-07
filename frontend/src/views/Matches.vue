@@ -13,7 +13,7 @@
       <!-- 搜尋和篩選 -->
       <section aria-label="配對篩選"
         class="mb-5 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
-        <div class="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
+        <div class="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
           <div class="col-span-2 min-w-0 md:col-span-1">
             <label for="match-search" class="label">搜尋</label>
             <div class="relative">
@@ -41,21 +41,8 @@
               </svg>
             </div>
           </div>
-          <div class="min-w-0">
-            <label for="match-location" class="label">地點</label>
-            <select id="match-location" v-model="selectedLocation" class="input h-12">
-              <option value="">所有地點</option>
-              <option
-                v-for="location in availableLocations"
-                :key="location.id"
-                :value="String(location.id)"
-              >
-                {{ location.name }}
-              </option>
-            </select>
-            <button v-if="locationsFailed" type="button" class="mt-2 text-sm underline" @click="loadLocations">重新載入地點</button>
-          </div>
-          <div class="min-w-0">
+          <MeetingRegionFields v-model:city="selectedCity" v-model:district="selectedDistrict" />
+          <div class="col-span-2 min-w-0 md:col-span-1">
             <label for="match-date" class="label">日期（台灣時間）</label>
             <input id="match-date" v-model="selectedDate" type="date" class="input h-12 min-w-0 px-2 sm:px-4" />
           </div>
@@ -173,7 +160,10 @@
                     />
                   </svg>
                 </div>
-                <span class="truncate">{{ match.activity?.location?.name || '未知地點' }}</span>
+                <div class="min-w-0">
+                  <div>{{ formatMeetingRegion(match.meeting_city, match.meeting_district) }}</div>
+                  <div v-if="!match.activity?.store_brand && match.activity?.location?.name" class="truncate text-xs">{{ match.activity.location.name }}</div>
+                </div>
               </div>
 
               <div class="flex items-center text-sm text-gray-500">
@@ -271,13 +261,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { participationLabel } from '@/lib/participation';
-import type { Match } from '@/lib/matches';
+import { formatMeetingRegion, type Match } from '@/lib/matches';
 import { useAuthStore } from '@/stores/auth';
 import ApiService, { ApiError } from '@/services/api';
 import { useToast } from 'vue-toastification';
 import Navigation from '@/components/Navigation.vue';
+import MeetingRegionFields from '@/components/MeetingRegionFields.vue';
 
 const authStore = useAuthStore();
 const toast = useToast();
@@ -288,14 +279,13 @@ const isLoading = ref(true);
 const isLoadingMore = ref(false);
 const loadError = ref('');
 const joiningMatches = ref(new Set<number>());
-const availableLocations = ref<{ id: number; name: string }[]>([]);
-const locationsFailed = ref(false);
 const searchQuery = ref('');
 const searchInput = ref<HTMLInputElement | null>(null);
-const selectedLocation = ref('');
+const selectedCity = ref('');
+const selectedDistrict = ref('');
 const selectedDate = ref('');
 const keyword = computed(() => searchQuery.value.trim());
-const hasFilters = computed(() => Boolean(keyword.value || selectedLocation.value || selectedDate.value));
+const hasFilters = computed(() => Boolean(keyword.value || selectedCity.value || selectedDate.value));
 let pendingRequest: AbortController | undefined;
 
 const isMyMatch = (match: Match) => match.organizer_id === authStore.user?.id;
@@ -305,16 +295,6 @@ const matchDateFormat = new Intl.DateTimeFormat('zh-TW', {
 });
 const formatDate = (date: string) => Number.isFinite(Date.parse(date))
   ? matchDateFormat.format(new Date(date)) : '未設定';
-
-async function loadLocations() {
-  locationsFailed.value = false;
-  try {
-    const response = await ApiService.getLocations();
-    availableLocations.value = response.data.data;
-  } catch {
-    locationsFailed.value = true;
-  }
-}
 
 async function loadPage(cursor: string | null) {
   pendingRequest?.abort();
@@ -328,7 +308,8 @@ async function loadPage(cursor: string | null) {
     const { data } = await ApiService.getMatches({
       limit: 24,
       q: keyword.value || undefined,
-      location_id: selectedLocation.value || undefined,
+      meeting_city: selectedCity.value || undefined,
+      meeting_district: selectedDistrict.value || undefined,
       date: selectedDate.value || undefined,
       cursor: cursor ?? undefined,
     }, request.signal);
@@ -371,12 +352,13 @@ async function joinMatch(matchId: number) {
 
 function clearFilters() {
   searchQuery.value = '';
-  selectedLocation.value = '';
+  selectedCity.value = '';
+  selectedDistrict.value = '';
   selectedDate.value = '';
   searchInput.value?.focus();
 }
 
-watch([keyword, selectedLocation, selectedDate, () => authStore.user?.id], (_, previous, onCleanup) => {
+watch([keyword, selectedCity, selectedDistrict, selectedDate, () => authStore.user?.id], (_, previous, onCleanup) => {
   pendingRequest?.abort();
   pendingRequest = undefined;
   isLoadingMore.value = false;
@@ -388,6 +370,5 @@ watch([keyword, selectedLocation, selectedDate, () => authStore.user?.id], (_, p
   onCleanup(() => window.clearTimeout(timer));
 }, { immediate: true });
 
-onMounted(loadLocations);
 onBeforeUnmount(() => pendingRequest?.abort());
 </script>

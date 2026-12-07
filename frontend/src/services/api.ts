@@ -164,6 +164,8 @@ export class ApiService {
   static async createMatch(matchData: {
     activity_id: number;
     match_time: string;
+    meeting_city: string;
+    meeting_district: string;
     meeting_name?: string;
     meeting_address?: string;
   }) {

@@ -47,16 +47,21 @@
             </div>
           </div>
 
-          <fieldset v-if="selectedActivity?.store_brand" class="mb-6 space-y-3">
-            <legend class="label">確認見面門市</legend>
-            <label class="block">
-              <span class="label">門市名稱 *</span>
-              <input v-model.trim="formData.meeting_name" class="input" maxlength="100" required />
-            </label>
-            <label class="block">
-              <span class="label">門市地址 *</span>
-              <input v-model.trim="formData.meeting_address" class="input" maxlength="200" required />
-            </label>
+          <fieldset v-if="selectedActivity" class="mb-6 space-y-3">
+            <legend class="label">{{ selectedActivity.store_brand ? '確認見面門市' : '見面地區' }}</legend>
+            <div class="grid grid-cols-2 gap-3">
+              <MeetingRegionFields v-model:city="formData.meeting_city" v-model:district="formData.meeting_district" required />
+            </div>
+            <template v-if="selectedActivity.store_brand">
+              <label class="block">
+                <span class="label">門市名稱 *</span>
+                <input v-model.trim="formData.meeting_name" class="input" maxlength="100" required />
+              </label>
+              <label class="block">
+                <span class="label">門市地址 *</span>
+                <input v-model.trim="formData.meeting_address" class="input" maxlength="200" required />
+              </label>
+            </template>
           </fieldset>
 
           <!-- 配對時間 -->
@@ -87,12 +92,13 @@
                 {{ selectedActivity.title }}
               </p>
               <p>
-                <span class="font-medium">地點：</span
-                >{{ meetingName || '未設定' }}
+                <span class="font-medium">見面地區：</span>{{ formatMeetingRegion(formData.meeting_city, formData.meeting_district) }}
               </p>
               <p>
-                <span class="font-medium">地址：</span
-                >{{ meetingAddress || '未設定' }}
+                <span class="font-medium">地點：</span>{{ meetingName || '未設定' }}
+              </p>
+              <p>
+                <span class="font-medium">地址：</span>{{ meetingAddress || '未設定' }}
               </p>
               <p>
                 <span class="font-medium">時間：</span>{{ meetingTime || '未設定' }}
@@ -155,11 +161,13 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { format } from 'date-fns';
+import { formatMeetingRegion } from '@/lib/matches';
 import { splitActivityProductName } from '@/lib/activityProductKeywords';
 import { groupRecurringActivities, readPromotionMetadata } from '@/lib/recurringActivities';
 import ApiService, { type Activity } from '@/services/api';
 import { useToast } from 'vue-toastification';
 import Navigation from '@/components/Navigation.vue';
+import MeetingRegionFields from '@/components/MeetingRegionFields.vue';
 
 const router = useRouter();
 const route = useRoute();
@@ -203,6 +211,8 @@ const errorMessage = ref('');
 const formData = ref({
   activity_id: '',
   match_time: '',
+  meeting_city: '',
+  meeting_district: '',
   meeting_name: '',
   meeting_address: '',
 });
@@ -261,7 +271,7 @@ const createMatch = async () => {
     errorMessage.value = '';
 
     // 驗證表單
-    if (!selectedActivity.value || !formData.value.match_time) {
+    if (!selectedActivity.value || !formData.value.match_time || !formData.value.meeting_city || !formData.value.meeting_district) {
       errorMessage.value = '請填寫所有必填欄位';
       return;
     }
@@ -277,6 +287,8 @@ const createMatch = async () => {
     const matchData = {
       activity_id: selectedActivity.value.id,
       match_time: matchTime.toISOString(),
+      meeting_city: formData.value.meeting_city,
+      meeting_district: formData.value.meeting_district,
       ...(selectedActivity.value.store_brand && {
         meeting_name: formData.value.meeting_name,
         meeting_address: formData.value.meeting_address,

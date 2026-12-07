@@ -3,6 +3,7 @@ import { Errors } from '../lib/errors';
 import { readJsonBody } from '../lib/json';
 import { activePromotionSql, CURRENT_UTC, PROMOTION_SNAPSHOT } from '../lib/promotions';
 import { authMiddleware, organizerAuthMiddleware } from '../middleware/auth';
+import { normalizeRegionName, districtsForCity } from '../../shared/taiwanRegions';
 
 const router = new Hono<{ Bindings: Env }>();
 
@@ -55,6 +56,11 @@ router.post('/matches', authMiddleware, async (c) => {
 
   const meetingName = typeof body.meeting_name === 'string' ? body.meeting_name.trim() : '';
   const meetingAddress = typeof body.meeting_address === 'string' ? body.meeting_address.trim() : '';
+  const meetingCity = normalizeRegionName(body.meeting_city);
+  const meetingDistrict = normalizeRegionName(body.meeting_district);
+  if (!districtsForCity(meetingCity).includes(meetingDistrict)) {
+    throw Errors.validation('請選擇有效的見面縣市與行政區');
+  }
   if (meetingName.length > 100 || meetingAddress.length > 200 ||
       ((activity.store_brand || meetingName || meetingAddress) && (!meetingName || !meetingAddress))) {
     throw Errors.validation('請填寫門市名稱（最多 100 字）與地址（最多 200 字）');
@@ -62,15 +68,17 @@ router.post('/matches', authMiddleware, async (c) => {
 
   const matchTime = new Date(timestamp).toISOString();
   const match = await c.env.DB.prepare(
-    `INSERT INTO matches (activity_id, organizer_id, match_time, status, meeting_name, meeting_address, activity_snapshot)
-     SELECT a.id, ?, ?, 'open', ?, ?,
+    `INSERT INTO matches (activity_id, organizer_id, match_time, status, meeting_name, meeting_address,
+                         meeting_city, meeting_district, activity_snapshot)
+     SELECT a.id, ?, ?, 'open', ?, ?, ?, ?,
        CASE WHEN a.store_brand IS NOT NULL THEN ${PROMOTION_SNAPSHOT} END
      FROM activities a
      WHERE a.id = ? AND (
-       a.store_brand IS NULL OR ((${activePromotionSql()}) AND (${activePromotionSql('?6')}))
+       a.store_brand IS NULL OR ((${activePromotionSql()}) AND (${activePromotionSql('?2')}))
      )
-     RETURNING id, activity_id, organizer_id, match_time, status, meeting_name, meeting_address`
-  ).bind((user as any).id, matchTime, meetingName || null, meetingAddress || null, activity_id, matchTime)
+     RETURNING id, activity_id, organizer_id, match_time, status, meeting_name, meeting_address,
+               meeting_city, meeting_district`
+  ).bind((user as any).id, matchTime, meetingName || null, meetingAddress || null, meetingCity, meetingDistrict, activity_id)
     .first();
 
   if (!match) throw Errors.conflict('優惠已失效、尚未開始，或所選見面時間超出優惠有效期間');

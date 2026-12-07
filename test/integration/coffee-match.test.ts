@@ -7,10 +7,12 @@ import baseSchema from '../../migrations/0001_initial.sql?raw';
 import promotionSchema from '../../migrations/0005_add_promotion_fields.sql?raw';
 import meetingSchema from '../../migrations/0006_match_meeting_details_and_unique_participants.sql?raw';
 import lifecycleSchema from '../../migrations/0007_promotion_lifecycle.sql?raw';
+import regionSchema from '../../migrations/0008_match_meeting_region.sql?raw';
 
 const secret = 'local-integration-test-secret-32-characters';
 const bindings = { ...env, JWT_SECRET: secret };
 const matchTime = '2099-05-08T20:30:00+08:00';
+const taipeiRegion = { meeting_city: '臺北市', meeting_district: '中正區' };
 let organizer: string;
 let applicant: string;
 
@@ -46,6 +48,7 @@ describe('Coffee match workflow', () => {
     `);
     await applySql(meetingSchema);
     await applySql(lifecycleSchema);
+    await applySql(regionSchema);
 
     const jwt = new JWTManager(secret);
     const [host, guest] = (await env.DB.prepare('SELECT * FROM users ORDER BY id').all<User>()).results;
@@ -67,7 +70,9 @@ describe('Coffee match workflow', () => {
       [{ activity_id: 99, match_time: matchTime }, 404],
       [{ activity_id: 1, match_time: '2099-02-30T20:30:00+08:00' }, 400],
       [{ activity_id: 1, match_time: '2020-01-01T00:00:00Z' }, 400],
-      [{ activity_id: 1, match_time: matchTime }, 400],
+      [{ activity_id: 1, match_time: matchTime, ...taipeiRegion }, 400],
+      [{ activity_id: 1, match_time: matchTime, meeting_name: '門市', meeting_address: '地址' }, 400],
+      [{ activity_id: 1, match_time: matchTime, meeting_city: '臺北市', meeting_district: '板橋區', meeting_name: '門市', meeting_address: '地址' }, 400],
     ] as const) {
       expect((await request('/matches', organizer, 'POST', body)).status).toBe(status);
     }
@@ -75,11 +80,13 @@ describe('Coffee match workflow', () => {
 
   it('keeps one application, protects participant data and shows the meeting to approved applicants', async () => {
     const created = await request('/matches', organizer, 'POST', {
-      activity_id: 1, match_time: matchTime, meeting_name: '台北測試門市', meeting_address: '台北市測試路 1 號',
+      activity_id: 1, match_time: matchTime, ...taipeiRegion, meeting_city: ' 台北市 ',
+      meeting_name: '台北測試門市', meeting_address: '台北市測試路 1 號',
     });
     expect(created.status).toBe(200);
     const { data: match } = await created.json<{ data: { id: number; match_time: string } }>();
     expect(match.match_time).toBe('2099-05-08T12:30:00.000Z');
+    expect(match).toMatchObject(taipeiRegion);
     const path = '/matches/' + match.id;
 
     const joins = await Promise.all([
@@ -95,16 +102,19 @@ describe('Coffee match workflow', () => {
     expect(JSON.stringify(roster)).not.toContain('b@example.test');
 
     const queued = await request(path, applicant);
-    expect(await queued.json()).toMatchObject({ data: { participation_status: 'pending', meeting_address: null } });
+    expect(await queued.json()).toMatchObject({ data: {
+      ...taipeiRegion, participation_status: 'pending', meeting_name: null, meeting_address: null,
+    } });
 
     const reviewPath = path + '/participants/' + application.id;
     expect((await request(reviewPath, organizer, 'PUT', { status: 'approved' })).status).toBe(200);
     expect((await request(reviewPath, organizer, 'PUT', { status: 'rejected' })).status).toBe(409);
     const approved = await request(path, applicant);
     expect(await approved.json()).toMatchObject({ data: {
-      participation_status: 'approved', meeting_name: '台北測試門市', meeting_address: '台北市測試路 1 號',
+      ...taipeiRegion, participation_status: 'approved', meeting_name: '台北測試門市', meeting_address: '台北市測試路 1 號',
     } });
-    expect(await (await request(path)).json()).toMatchObject({ data: { meeting_address: null } });
+    expect(await (await request(path)).json()).toMatchObject({ data: { ...taipeiRegion, meeting_name: null, meeting_address: null } });
+    expect(await (await request(path, organizer)).json()).toMatchObject({ data: { meeting_name: '台北測試門市', meeting_address: '台北市測試路 1 號' } });
 
     await request(path + '/status', organizer, 'PUT', { status: 'cancelled' });
     const history = await request('/user/matches?status=all', applicant);
@@ -138,11 +148,48 @@ describe('Coffee match workflow', () => {
     expect(await (await request('/matches?q=%25')).json()).toMatchObject({ data: [] });
   });
 
+  it('filters actual meeting regions even for the same activity and keeps legacy regions unset', async () => {
+    const fields = { activity_id: 1, match_time: matchTime, meeting_name: '私人門市名稱', meeting_address: '私人門市地址' };
+    const venues = [taipeiRegion, { meeting_city: '臺北市', meeting_district: '大安區' }, { meeting_city: '新北市', meeting_district: '板橋區' }];
+    const ids: number[] = [];
+    for (const region of venues) {
+      const response = await request('/matches', organizer, 'POST', { ...fields, ...region });
+      expect(response.status).toBe(200);
+      const { data } = await response.json<{ data: { id: number } }>();
+      ids.push(data.id);
+    }
+
+    const city = '/matches?' + new URLSearchParams({ meeting_city: '台北市', limit: '1' });
+    const first = await (await request(city)).json<{ data: { id: number }[]; next_cursor: string }>();
+    expect(first.data).toMatchObject([{ id: ids[0], ...venues[0] }]);
+    expect(first.next_cursor).toBeTruthy();
+    const second = await (await request(city + '&cursor=' + encodeURIComponent(first.next_cursor))).json();
+    expect(second).toMatchObject({ data: [{ id: ids[1], ...venues[1] }], next_cursor: null });
+    const district = '/matches?' + new URLSearchParams({ ...venues[2], q: '咖啡', date: '2099-05-08' });
+    const result = await (await request(district)).json<{ data: Record<string, unknown>[] }>();
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0]).toMatchObject({ id: ids[2], ...venues[2] });
+    expect(result.data[0]).not.toHaveProperty('meeting_name');
+    expect(result.data[0]).not.toHaveProperty('meeting_address');
+    expect(await (await request('/matches/1')).json()).toMatchObject({ data: { meeting_city: null, meeting_district: null } });
+    const unfiltered = await (await request('/matches')).json<{ data: Record<string, unknown>[] }>();
+    expect(unfiltered.data).toContainEqual(expect.objectContaining({ id: 1, meeting_city: null, meeting_district: null }));
+  });
+
   it('returns HTTP errors with a stable code and a readable message', async () => {
     for (const query of ['limit=-1', 'limit=101', 'date=2099-02-30', 'cursor=invalid', 'location_id=1.5']) {
       const response = await request('/matches?' + query);
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({ code: 'VALIDATION_ERROR', error: expect.any(String) });
+    }
+    for (const region of [
+      new URLSearchParams({ meeting_district: '板橋區' }),
+      new URLSearchParams({ meeting_city: '不存在' }),
+      new URLSearchParams({ meeting_city: '臺北市', meeting_district: '板橋區' }),
+    ]) {
+      const response = await request('/matches?' + region);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'VALIDATION_ERROR' });
     }
 
     const malformed = await app.request('/matches', {
@@ -186,7 +233,7 @@ describe('Coffee match workflow', () => {
         data: { activity: { title: '咖啡買一送一' } },
       });
 
-      const venue = { activity_id: 1, meeting_name: '測試門市', meeting_address: '測試路 1 號' };
+      const venue = { activity_id: 1, ...taipeiRegion, meeting_name: '測試門市', meeting_address: '測試路 1 號' };
       const created = await request('/matches', organizer, 'POST', { ...venue, match_time: matchTime });
       expect(created.status).toBe(200);
       const { data: match } = await created.json<{ data: { id: number } }>();

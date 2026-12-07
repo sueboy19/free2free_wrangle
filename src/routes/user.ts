@@ -3,6 +3,7 @@ import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth';
 import { Errors } from '../lib/errors';
 import { nextDay, taipeiDayStart } from '../lib/dates';
 import { activePromotionSql, CURRENT_UTC, matchActivityField } from '../lib/promotions';
+import { normalizeRegionName, districtsForCity } from '../../shared/taiwanRegions';
 
 const router = new Hono<{ Bindings: Env }>();
 
@@ -52,6 +53,21 @@ router.get('/matches', optionalAuthMiddleware, async (c) => {
     params.push(locationId);
   }
 
+  if (query.meeting_city !== undefined || query.meeting_district !== undefined) {
+    const city = normalizeRegionName(query.meeting_city);
+    const district = normalizeRegionName(query.meeting_district);
+    const districts = districtsForCity(city);
+    if (!districts.length || (query.meeting_district !== undefined && !districts.includes(district))) {
+      throw Errors.validation('請選擇有效的見面縣市與行政區');
+    }
+    filters.push('m.meeting_city = ?');
+    params.push(city);
+    if (district) {
+      filters.push('m.meeting_district = ?');
+      params.push(district);
+    }
+  }
+
   if (query.date !== undefined) {
     const dayStart = taipeiDayStart(query.date);
     if (!dayStart) throw Errors.validation('日期必須是有效的 YYYY-MM-DD');
@@ -80,6 +96,8 @@ router.get('/matches', optionalAuthMiddleware, async (c) => {
        m.organizer_id,
        m.match_time,
        m.status,
+       m.meeting_city,
+       m.meeting_district,
        a.id as activity_db_id,
        ${matchActivityField('title')},
        a.target_count,
@@ -116,6 +134,8 @@ router.get('/matches', optionalAuthMiddleware, async (c) => {
     organizer_id: match.organizer_id,
     match_time: match.match_time,
     status: match.status,
+    meeting_city: match.meeting_city,
+    meeting_district: match.meeting_district,
     activity: {
       id: match.activity_db_id,
       title: match.title,
@@ -259,6 +279,8 @@ router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
        u.name as organizer_name,
        m.meeting_name,
        m.meeting_address,
+       m.meeting_city,
+       m.meeting_district,
        mp.status as participation_status
      FROM matches m
      LEFT JOIN match_participants mp ON mp.match_id = m.id AND mp.user_id = ?
@@ -280,6 +302,8 @@ router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
     participation_status: result.participation_status,
     meeting_name: canSeeMeeting ? result.meeting_name : null,
     meeting_address: canSeeMeeting ? result.meeting_address : null,
+    meeting_city: result.meeting_city,
+    meeting_district: result.meeting_district,
     id: result.id,
     activity_id: result.activity_id,
     organizer_id: result.organizer_id,

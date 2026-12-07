@@ -69,6 +69,7 @@
                 </svg>
               </div>
               <div>
+                <p class="text-sm text-gray-600">{{ formatMeetingRegion(match.meeting_city, match.meeting_district) }}</p>
                 <p class="font-semibold text-gray-900">{{ match.meeting_name || match.activity?.location?.name }}</p>
                 <p class="text-gray-500">{{ match.meeting_address || match.activity?.location?.address }}</p>
               </div>
@@ -304,6 +305,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
 import { participationLabel } from '@/lib/participation';
+import { formatMeetingRegion } from '@/lib/matches';
 import { useRoute } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import ApiService, { ApiError } from '@/services/api';

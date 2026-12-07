@@ -415,13 +415,14 @@ test('配對列表使用 API 篩選、載入下一頁，並直接顯示我的申
   const match = (id: number, title: string, participation_status: string | null = null) => ({
     id, organizer_id: 99, activity_id: id, match_time: '2099-05-08T12:30:00.000Z', status: 'open',
     participation_status,
-    activity: { id, title, target_count: 2, location: { id: 2, name: '新北板橋' } },
+    meeting_city: id === 901 ? null : '新北市', meeting_district: id === 901 ? null : '板橋區',
+    activity: { id, title, target_count: 2, store_brand: '7-11', location: { id: 2, name: '便利商店門市' } },
   });
   await page.route('**/matches?*', (route) => {
     const params = new URL(route.request().url()).searchParams;
     listRequests.push(params);
-    const filtered = params.get('q') === '咖啡' && params.get('location_id') === '2' &&
-      params.get('date') === '2099-05-08';
+    const filtered = params.get('q') === '咖啡' && params.get('meeting_city') === '新北市' &&
+      params.get('meeting_district') === '板橋區' && params.get('date') === '2099-05-08';
     if (params.get('q') === '查無此活動') {
       return route.fulfill({ json: { data: [], next_cursor: null } });
     }
@@ -433,9 +434,6 @@ test('配對列表使用 API 篩選、載入下一頁，並直接顯示我的申
     }
     return route.fulfill({ json: { data: [match(902, '咖啡第一頁', 'approved')], next_cursor: 'test-next-cursor' } });
   });
-  await page.route('**/locations', (route) => route.fulfill({
-    json: { data: [{ id: 2, name: '新北板橋' }] },
-  }));
   await page.route('**/matches/903/join', (route) => route.fulfill({
     status: 409,
     json: { error: '您已經參與過此配對', code: 'CONFLICT', participation_status: 'pending' },
@@ -443,24 +441,30 @@ test('配對列表使用 API 篩選、載入下一頁，並直接顯示我的申
 
   await page.goto('/matches');
   await expect(page.getByText('全部清單活動')).toBeVisible();
+  await expect(page.getByText('地區未標記', { exact: true })).toBeVisible();
   const filters = page.getByRole('region', { name: '配對篩選' });
   const count = filters.getByRole('status');
   if (page.viewportSize()!.width < 768) {
     const layout = await filters.evaluate((section) => {
-      const location = section.querySelector('#match-location')!.getBoundingClientRect();
-      const date = section.querySelector('#match-date')!.getBoundingClientRect();
+      const city = section.querySelector('#meeting-city')!.getBoundingClientRect();
+      const district = section.querySelector('#meeting-district')!.getBoundingClientRect();
       return {
-        sameRow: Math.abs(location.top - date.top) < 1,
-        sideBySide: date.left >= location.right,
-        fitsViewport: date.right <= window.innerWidth && document.documentElement.scrollWidth <= window.innerWidth,
+        sameRow: Math.abs(city.top - district.top) < 1,
+        sideBySide: district.left >= city.right,
+        fitsViewport: district.right <= window.innerWidth && document.documentElement.scrollWidth <= window.innerWidth,
       };
     });
     expect(layout).toEqual({ sameRow: true, sideBySide: true, fitsViewport: true });
   }
   await page.getByLabel('搜尋').fill('咖啡');
-  await page.getByLabel('地點').selectOption('2');
+  const city = filters.getByLabel('縣市');
+  const district = filters.getByLabel('行政區');
+  await expect(district).toBeDisabled();
+  await city.selectOption('新北市');
+  await district.selectOption('板橋區');
   await page.getByLabel('日期（台灣時間）').fill('2099-05-08');
   await expect(page.getByText('咖啡第一頁')).toBeVisible();
+  await expect(page.getByText('新北市 板橋區', { exact: true })).toBeVisible();
   await expect(count).toHaveText('已顯示 1 筆配對');
   await expect(page.getByText('已接受', { exact: true })).toBeVisible();
   await expect(page.getByText('全部清單活動')).toHaveCount(0);
@@ -476,6 +480,12 @@ test('配對列表使用 API 篩選、載入下一頁，並直接顯示我的申
   await expect(page.getByText('您已經參與過此配對', { exact: true })).toBeVisible();
   expect(singleStatusRequests).toEqual([]);
 
+  await city.selectOption('臺北市');
+  await expect(district).toHaveValue('');
+  await expect.poll(() => listRequests.at(-1)?.get('meeting_city')).toBe('臺北市');
+  expect(listRequests.at(-1)?.has('meeting_district')).toBe(false);
+  expect(listRequests.at(-1)?.has('cursor')).toBe(false);
+
   const search = filters.getByLabel('搜尋');
   await search.fill('查無此活動');
   await expect(page.getByText('沒有符合條件的配對')).toBeVisible();
@@ -484,7 +494,8 @@ test('配對列表使用 API 篩選、載入下一頁，並直接顯示我的申
   await expect(page.getByText('全部清單活動')).toBeVisible();
   await expect(search).toHaveValue('');
   await expect(search).toBeFocused();
-  await expect(filters.getByLabel('地點')).toHaveValue('');
+  await expect(city).toHaveValue('');
+  await expect(district).toBeDisabled();
   await expect(filters.getByLabel('日期（台灣時間）')).toHaveValue('');
 });
 
@@ -505,6 +516,14 @@ test.describe('咖啡開團確認', () => {
 
     await page.goto('/matches/create?activity_id=901');
     await expect(page.getByLabel('選擇活動')).toHaveValue('901');
+    const city = page.getByLabel('縣市');
+    const district = page.getByLabel('行政區');
+    await expect(district).toBeDisabled();
+    await city.selectOption('新北市');
+    await district.selectOption('板橋區');
+    await city.selectOption('臺北市');
+    await expect(district).toHaveValue('');
+    await district.selectOption('中正區');
     await page.getByLabel('門市名稱').fill('台北測試門市');
     await page.getByLabel('門市地址').fill('台北市測試路 1 號');
     await page.getByLabel('配對時間').fill('2099-05-08T20:30');
@@ -516,6 +535,8 @@ test.describe('咖啡開團確認', () => {
     expect((await request).postDataJSON()).toEqual({
       activity_id: 901,
       match_time: '2099-05-08T12:30:00.000Z',
+      meeting_city: '臺北市',
+      meeting_district: '中正區',
       meeting_name: '台北測試門市',
       meeting_address: '台北市測試路 1 號',
     });
@@ -606,13 +627,26 @@ test.describe('配對建立測試', () => {
     await closeToast(page);
   });
 
-  test('用戶A 可以創建配對', async ({ page }) => {
+  test('在本機建立配對後可依實際見面地區找到', async ({ page }) => {
     const now = new Date();
     const futureDate = new Date(now.setDate(now.getDate() + 1));
     const dateStr = futureDate.toISOString().slice(0, 16);
 
     const created = await createMatch(page, '羽毛球雙打 - 台北車站', dateStr);
     expect(created).toBe(true);
+    const matchPath = new URL(page.url()).pathname;
+    await expect(page.getByText('臺北市 中正區', { exact: true })).toBeVisible();
+    await page.goto('/matches');
+    const filters = page.getByRole('region', { name: '配對篩選' });
+    const city = filters.getByLabel('縣市');
+    const district = filters.getByLabel('行政區');
+    await filters.getByLabel('搜尋').fill('羽毛球雙打');
+    await city.selectOption('臺北市');
+    await district.selectOption('中正區');
+    await expect(page.locator(`a[href="${matchPath}"]`)).toBeVisible();
+    await district.selectOption('大安區');
+    await expect(page.getByText('沒有符合條件的配對')).toBeVisible();
+    await expect(page.locator(`a[href="${matchPath}"]`)).toHaveCount(0);
   });
 
   test('創建配對後可以在我的配對頁面看到', async ({ page }) => {

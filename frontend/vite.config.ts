@@ -12,6 +12,7 @@ export default defineConfig({
   },
   server: {
     port: 3000,
+    fs: { allow: [__dirname, resolve(__dirname, '../shared')] },
     proxy: {
       '/api': {
         target: 'http://localhost:8080',
