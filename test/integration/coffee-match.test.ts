@@ -8,6 +8,7 @@ import promotionSchema from '../../migrations/0005_add_promotion_fields.sql?raw'
 import meetingSchema from '../../migrations/0006_match_meeting_details_and_unique_participants.sql?raw';
 import lifecycleSchema from '../../migrations/0007_promotion_lifecycle.sql?raw';
 import regionSchema from '../../migrations/0008_match_meeting_region.sql?raw';
+import catalogSchema from '../../migrations/0009_meeting_store_catalog.sql?raw';
 
 const secret = 'local-integration-test-secret-32-characters';
 const bindings = { ...env, JWT_SECRET: secret };
@@ -26,6 +27,12 @@ function request(path: string, token?: string, method = 'GET', body?: object) {
   if (token) headers.set('Authorization', 'Bearer ' + token);
   if (body) headers.set('Content-Type', 'application/json');
   return app.request(path, { method, headers, body: body && JSON.stringify(body) }, bindings);
+}
+
+function catalogUrl(query: Record<string, string> = {}) {
+  return '/meeting-store-catalog?' + new URLSearchParams({
+    brand: '7-11', ...taipeiRegion, ...query,
+  });
 }
 
 describe('Coffee match workflow', () => {
@@ -49,6 +56,7 @@ describe('Coffee match workflow', () => {
     await applySql(meetingSchema);
     await applySql(lifecycleSchema);
     await applySql(regionSchema);
+    await applySql(catalogSchema);
 
     const jwt = new JWTManager(secret);
     const [host, guest] = (await env.DB.prepare('SELECT * FROM users ORDER BY id').all<User>()).results;
@@ -245,6 +253,49 @@ describe('Coffee match workflow', () => {
     expect(unfiltered.data).toContainEqual(expect.objectContaining({ id: 1, meeting_city: null, meeting_district: null }));
   });
 
+  it('lets admins record verified stores and offers the same filtered catalog to both accounts', async () => {
+    const adminPath = '/admin/meeting-store-catalog';
+    const station = { brand: '7-11', city: '台北市', district: '中正區', name: '台北站前門市', address: '館前路1號' };
+    expect((await request(adminPath)).status).toBe(401);
+    expect((await request(adminPath, applicant)).status).toBe(403);
+    expect((await request(adminPath, applicant, 'POST', station)).status).toBe(403);
+    expect((await request(catalogUrl())).status).toBe(401);
+    expect(await (await request(catalogUrl(), organizer)).json()).toEqual({ data: [] });
+
+    for (const invalid of [
+      { brand: 'unknown' }, { district: '板橋區' }, { name: '  ' }, { name: '店'.repeat(101) },
+      { address: '新北市板橋區文化路1號' }, { address: '路'.repeat(199) },
+    ]) {
+      expect((await request(adminPath, organizer, 'POST', { ...station, ...invalid })).status).toBe(400);
+    }
+    for (const store of [
+      station,
+      { ...station, brand: 'familymart', name: '站前店', address: '忠孝西路2號' },
+      { ...station, district: '大安區', name: '大安門市', address: '復興南路3號' },
+      { ...station, city: '基隆市', name: '港邊門市', address: '忠一路4號' },
+      { ...station, name: '公園門市', address: '公園路5號' },
+    ]) {
+      expect((await request(adminPath, organizer, 'POST', store)).status).toBe(201);
+    }
+    expect((await request(adminPath, organizer, 'POST', station)).status).toBe(409);
+    const admin = await (await request(adminPath, organizer)).json<{ data: Array<{ city: string }> }>();
+    expect(admin.data).toHaveLength(5);
+    expect(admin.data.every(({ city }) => city !== '台北市')).toBe(true);
+
+    const expected = { data: [{ name: station.name, address: '臺北市中正區館前路1號' }] };
+    for (const token of [organizer, applicant]) {
+      expect(await (await request(catalogUrl({ q: '臺北站' }), token)).json()).toEqual(expected);
+    }
+    expect(await (await request(catalogUrl({ brand: 'familymart' }), applicant)).json())
+      .toEqual({ data: [{ name: '站前店', address: '臺北市中正區忠孝西路2號' }] });
+    expect(await (await request(catalogUrl({ meeting_district: '大安區' }), applicant)).json())
+      .toEqual({ data: [{ name: '大安門市', address: '臺北市大安區復興南路3號' }] });
+    expect(await (await request(catalogUrl({ meeting_city: '基隆市' }), applicant)).json())
+      .toEqual({ data: [{ name: '港邊門市', address: '基隆市中正區忠一路4號' }] });
+    expect(await (await request(catalogUrl({ q: '館前路' }), applicant)).json()).toEqual({ data: [] });
+    expect((await request(catalogUrl({ brand: 'unknown' }), applicant)).status).toBe(400);
+  });
+
   it('suggests only the organizer’s own previously used stores for the selected brand and region', async () => {
     await applySql(`
       UPDATE matches SET meeting_name='舊門市', meeting_address='無地區的地址' WHERE id=1;
@@ -291,6 +342,9 @@ describe('Coffee match workflow', () => {
       .toEqual({ data: [{ name: '全家站前店', address: '忠孝西路1號' }] });
     expect(await (await request(storesUrl(), applicant)).json())
       .toEqual({ data: [{ name: '其他人開團門市', address: '其他人的地址' }] });
+    for (const token of [organizer, applicant]) {
+      expect(await (await request(catalogUrl(), token)).json()).toEqual({ data: [] });
+    }
     expect(await (await request('/admin/locations', organizer)).json()).toMatchObject({
       data: [{ id: 1, name: '通用門市' }],
       total: 1,

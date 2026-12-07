@@ -53,6 +53,13 @@
               <MeetingRegionFields v-model:city="formData.meeting_city" v-model:district="formData.meeting_district" required />
             </div>
             <template v-if="selectedActivity.store_brand">
+              <MeetingStorePicker
+                v-if="(selectedActivity.store_brand === '7-11' || selectedActivity.store_brand === 'familymart')
+                  && formData.meeting_city && formData.meeting_district"
+                :key="'catalog-' + storeContext"
+                :brand="selectedActivity.store_brand" :city="formData.meeting_city" :district="formData.meeting_district"
+                catalog
+                @select="useMeetingStore" />
               <MeetingStorePicker v-if="formData.meeting_city && formData.meeting_district"
                 :key="storeContext"
                 :brand="selectedActivity.store_brand" :city="formData.meeting_city" :district="formData.meeting_district"

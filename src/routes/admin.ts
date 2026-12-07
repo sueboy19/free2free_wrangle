@@ -3,7 +3,7 @@ import { Errors } from '../lib/errors';
 import { readJsonBody } from '../lib/json';
 import { activePromotionSql, syncCoffeePromotions } from '../lib/promotions';
 import { adminAuthMiddleware } from '../middleware/auth';
-import type { Location } from '../types';
+import type { Location, MeetingStoreCatalogEntry } from '../types';
 import { districtsForCity, normalizeRegionName, taiwanCities, taiwanDistricts } from '../../shared/taiwanRegions';
 
 const router = new Hono<{ Bindings: Env }>();
@@ -38,6 +38,39 @@ function addressWithRegion(address: string, city: string, district: string) {
   if (!street) throw Errors.validation('請填寫縣市及行政區以外的地址');
   return addressCity && addressDistrict ? address : postalCode + city + district + street;
 }
+
+router.get('/admin/meeting-store-catalog', adminAuthMiddleware, async (c) => {
+  const { results } = await c.env.DB.prepare(
+    'SELECT id, brand, city, district, name, address FROM meeting_store_catalog ORDER BY brand, city, district, name, id',
+  ).all<MeetingStoreCatalogEntry>();
+  return c.json({ data: results });
+});
+
+router.post('/admin/meeting-store-catalog', adminAuthMiddleware, async (c) => {
+  const body = await readJsonBody(c.req);
+  const brand = body.brand;
+  const city = normalizeRegionName(body.city);
+  const district = normalizeRegionName(body.district);
+  const name = typeof body.name === 'string' ? body.name.normalize('NFKC').trim() : '';
+  const address = typeof body.address === 'string' ? body.address.trim() : '';
+  if ((brand !== '7-11' && brand !== 'familymart') || !districtsForCity(city).includes(district)) {
+    throw Errors.validation('請選擇 7-ELEVEN 或全家及有效的縣市、行政區');
+  }
+  if (!name || name.length > 100 || !address || address.length > 200) {
+    throw Errors.validation('請填寫門市名稱與地址，名稱最多 100 字，地址最多 200 字');
+  }
+  const fullAddress = addressWithRegion(address, city, district);
+  if (fullAddress.length > 200) throw Errors.validation('完整門市地址最多 200 字');
+
+  const store = await c.env.DB.prepare(
+    `INSERT INTO meeting_store_catalog (brand, city, district, name, address)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (brand, city, district, name, address) DO NOTHING
+     RETURNING id, brand, city, district, name, address`,
+  ).bind(brand, city, district, name, fullAddress).first<MeetingStoreCatalogEntry>();
+  if (!store) throw Errors.conflict('這筆門市已收錄');
+  return c.json({ data: store }, 201);
+});
 
 // Public endpoint to get all activities (no auth required)
 router.get('/activities', async (c) => {

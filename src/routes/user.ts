@@ -11,6 +11,27 @@ const router = new Hono<{ Bindings: Env }>();
 const MAX_MATCHES_PER_PAGE = 100;
 const MAX_MEETING_STORES = 10;
 
+router.get('/meeting-store-catalog', authMiddleware, async (c) => {
+  const brand = c.req.query('brand');
+  const city = normalizeRegionName(c.req.query('meeting_city'));
+  const district = normalizeRegionName(c.req.query('meeting_district'));
+  const keyword = normalizeRegionName(c.req.query('q')?.normalize('NFKC'));
+  if ((brand !== '7-11' && brand !== 'familymart') ||
+    !districtsForCity(city).includes(district) || keyword.length > 120) {
+    throw Errors.validation('請選擇有效的品牌及見面地區，搜尋關鍵字最多 120 字');
+  }
+
+  c.header('Cache-Control', 'private, no-store');
+  const { results } = await c.env.DB.prepare(
+    `SELECT name, address FROM meeting_store_catalog
+     WHERE brand = ? AND city = ? AND district = ?
+       AND instr(replace(lower(name), '台', '臺'), lower(?)) > 0
+     ORDER BY name, id
+     LIMIT ?`,
+  ).bind(brand, city, district, keyword, MAX_MEETING_STORES).all<{ name: string; address: string }>();
+  return c.json({ data: results });
+});
+
 router.get('/user/meeting-stores', authMiddleware, async (c) => {
   const user = c.get('user' as never) as { id: number };
   const brand = c.req.query('brand')?.trim();

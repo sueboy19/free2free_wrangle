@@ -1,6 +1,15 @@
 export type SocialProvider = 'facebook' | 'instagram' | 'google' | 'line';
 export type StoreBrand = '7-11' | 'familymart';
 
+export interface MeetingStoreCatalogEntry {
+  id: number;
+  brand: StoreBrand;
+  city: string;
+  district: string;
+  name: string;
+  address: string;
+}
+
 export interface User {
   id: number;
   social_id: string;

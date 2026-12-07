@@ -48,6 +48,13 @@ export interface ManagedLocation {
   district: string | null;
 }
 
+export interface CatalogMeetingStore extends MeetingStore {
+  id: number;
+  brand: '7-11' | 'familymart';
+  city: string;
+  district: string;
+}
+
 export interface Activity extends ActivityIdentity {
   target_count: number;
   promotion_ends_at?: string | null;
@@ -185,6 +192,23 @@ export class ApiService {
     q?: string;
   }, signal: AbortSignal) {
     return apiClient.get<{ data: MeetingStore[] }>('/user/meeting-stores', { params, signal });
+  }
+
+  static async getMeetingStoreCatalog(params: {
+    brand: string;
+    meeting_city: string;
+    meeting_district: string;
+    q?: string;
+  }, signal?: AbortSignal) {
+    return apiClient.get<{ data: MeetingStore[] }>('/meeting-store-catalog', { params, signal });
+  }
+
+  static async getAdminMeetingStoreCatalog() {
+    return apiClient.get<{ data: CatalogMeetingStore[] }>('/admin/meeting-store-catalog');
+  }
+
+  static async addMeetingStoreToCatalog(store: Omit<CatalogMeetingStore, 'id'>) {
+    return apiClient.post<{ data: CatalogMeetingStore }>('/admin/meeting-store-catalog', store);
   }
 
   static async createMatch(matchData: {

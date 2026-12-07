@@ -13,7 +13,7 @@
 
       <!-- 標籤頁 -->
       <div class="mb-6">
-        <nav class="flex space-x-8" aria-label="Tabs">
+        <nav class="flex flex-wrap gap-x-5 sm:gap-x-8" aria-label="Tabs">
           <button
             @click="activeTab = 'activities'"
             :class="[
@@ -35,6 +35,17 @@
             ]"
           >
             地點管理
+          </button>
+          <button
+            @click="activeTab = 'stores'"
+            :class="[
+              activeTab === 'stores'
+                ? 'border-primary-500 text-primary-600'
+                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300',
+              'whitespace-nowrap py-2 px-1 border-b-2 font-medium text-sm',
+            ]"
+          >
+            門市管理
           </button>
         </nav>
       </div>
@@ -399,6 +410,7 @@
           </div>
         </div>
       </div>
+      <MeetingStoreCatalogAdmin v-if="activeTab === 'stores' && !isLoading" />
     </main>
   </div>
 </template>
@@ -410,6 +422,7 @@ import ApiService, { type Activity, type ManagedLocation } from '@/services/api'
 import { useToast } from 'vue-toastification';
 import Navigation from '@/components/Navigation.vue';
 import MeetingRegionFields from '@/components/MeetingRegionFields.vue';
+import MeetingStoreCatalogAdmin from '@/components/MeetingStoreCatalogAdmin.vue';
 import { normalizeRegionName } from '../../../shared/taiwanRegions';
 
 const authStore = useAuthStore();
