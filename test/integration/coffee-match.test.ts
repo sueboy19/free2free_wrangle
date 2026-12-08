@@ -278,7 +278,8 @@ describe('Coffee match workflow', () => {
       expect((await request(adminPath, organizer, 'POST', store)).status).toBe(201);
     }
     expect((await request(adminPath, organizer, 'POST', station)).status).toBe(409);
-    const admin = await (await request(adminPath, organizer)).json<{ data: Array<{ city: string }> }>();
+    const admin = await (await request(adminPath, organizer)).json<{ data: Array<{ city: string }>; total: number }>();
+    expect(admin.total).toBe(5);
     expect(admin.data).toHaveLength(5);
     expect(admin.data.every(({ city }) => city !== '台北市')).toBe(true);
 
@@ -294,6 +295,47 @@ describe('Coffee match workflow', () => {
       .toEqual({ data: [{ name: '港邊門市', address: '基隆市中正區忠一路4號' }] });
     expect(await (await request(catalogUrl({ q: '館前路' }), applicant)).json()).toEqual({ data: [] });
     expect((await request(catalogUrl({ brand: 'unknown' }), applicant)).status).toBe(400);
+  });
+
+  it('paginates the admin catalog and combines brand, region and keyword on the server', async () => {
+    await applySql(`
+      WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 51)
+      INSERT INTO meeting_store_catalog (brand, city, district, name, address)
+      SELECT '7-11', '臺北市', '中正區', printf('臺北測試%02d門市', n), '台北市中正區北平西路' || n || '號'
+      FROM numbers;
+      INSERT INTO meeting_store_catalog (brand, city, district, name, address)
+      VALUES ('7-11', '臺北市', '大安區', '大安門市', '臺北市大安區北平西路1號'),
+             ('7-11', '基隆市', '中正區', '港邊門市', '基隆市中正區北平西路1號'),
+             ('familymart', '臺北市', '中正區', '站前店', '臺北市中正區北平西路1號');
+    `);
+    const path = '/admin/meeting-store-catalog';
+    type CatalogPage = { data: Array<{ id: number; brand: string; city: string; district: string; name: string }>; total: number };
+    const first = await (await request(path, organizer)).json<CatalogPage>();
+    expect(first.total).toBe(54);
+    expect(first.data).toHaveLength(25);
+    const filters = 'brand=7-11&city=台北市&district=中正區&q=北平西路';
+    const pages = await Promise.all([1, 2, 3, 4].map(async page =>
+      (await request(`${path}?${filters}&page=${page}`, organizer)).json<CatalogPage>(),
+    ));
+    expect(pages.map(result => result.total)).toEqual([51, 51, 51, 51]);
+    expect(pages.map(result => result.data.length)).toEqual([25, 25, 1, 0]);
+    const records = pages.flatMap(result => result.data);
+    expect(new Set(records.map(store => store.id)).size).toBe(51);
+    expect(records.every(store => store.brand === '7-11' && store.city === '臺北市' && store.district === '中正區')).toBe(true);
+    expect(records.at(-1)?.name).toBe('臺北測試51門市');
+    expect(await (await request(path + '?q=台北測試３２', organizer)).json()).toMatchObject({
+      data: [{ name: '臺北測試32門市' }], total: 1,
+    });
+    expect(await (await request(path + '?city=臺北市&limit=1', organizer)).json()).toMatchObject({
+      data: [expect.any(Object)], total: 53,
+    });
+    expect(await (await request(path + '?q=%25', organizer)).json()).toEqual({ data: [], total: 0 });
+    for (const query of [
+      'limit=101', 'limit=0', 'page=0', 'page=1.5', 'page=9007199254740993',
+      'brand=other', 'city=未知市', 'district=中正區', 'city=臺北市&district=板橋區', 'q=' + '店'.repeat(121),
+    ]) {
+      expect((await request(path + '?' + query, organizer)).status).toBe(400);
+    }
   });
 
   it('suggests only the organizer’s own previously used stores for the selected brand and region', async () => {

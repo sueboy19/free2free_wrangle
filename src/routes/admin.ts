@@ -40,10 +40,49 @@ function addressWithRegion(address: string, city: string, district: string) {
 }
 
 router.get('/admin/meeting-store-catalog', adminAuthMiddleware, async (c) => {
-  const { results } = await c.env.DB.prepare(
-    'SELECT id, brand, city, district, name, address FROM meeting_store_catalog ORDER BY brand, city, district, name, id',
-  ).all<MeetingStoreCatalogEntry>();
-  return c.json({ data: results });
+  const brand = c.req.query('brand')?.trim();
+  const city = normalizeRegionName(c.req.query('city'));
+  const district = normalizeRegionName(c.req.query('district'));
+  const keyword = normalizeRegionName(c.req.query('q')?.normalize('NFKC'));
+  const rawPage = c.req.query('page') ?? '1';
+  const rawLimit = c.req.query('limit') ?? '25';
+  const page = Number(rawPage);
+  const limit = Number(rawLimit);
+  const offset = (page - 1) * limit;
+
+  if (!/^\d+$/u.test(rawPage) || !Number.isSafeInteger(page) || !Number.isSafeInteger(offset) || page < 1 ||
+    !/^\d+$/u.test(rawLimit) || limit < 1 || limit > 100) {
+    throw Errors.validation('頁碼須為正整數，每頁可查詢 1 到 100 筆');
+  }
+  if ((brand && brand !== '7-11' && brand !== 'familymart') ||
+    (city && !taiwanCities.includes(city)) || (district && !districtsForCity(city).includes(district)) ||
+    keyword.length > 120) {
+    throw Errors.validation('請選擇有效的品牌及地區，搜尋關鍵字最多 120 字');
+  }
+
+  const filters: string[] = [];
+  const params: string[] = [];
+  for (const [column, value] of [['brand', brand], ['city', city], ['district', district]] as const) {
+    if (value) {
+      filters.push(`${column} = ?`);
+      params.push(value);
+    }
+  }
+  if (keyword) {
+    filters.push(`(instr(replace(lower(name), '台', '臺'), lower(?)) > 0
+      OR instr(replace(lower(address), '台', '臺'), lower(?)) > 0)`);
+    params.push(keyword, keyword);
+  }
+  const where = filters.length ? 'WHERE ' + filters.join(' AND ') : '';
+  const [count, rows] = await c.env.DB.batch<Record<string, unknown>>([
+    c.env.DB.prepare(`SELECT COUNT(*) AS total FROM meeting_store_catalog ${where}`).bind(...params),
+    c.env.DB.prepare(
+      `SELECT id, brand, city, district, name, address FROM meeting_store_catalog ${where}
+       ORDER BY brand, city, district, name, address, id LIMIT ? OFFSET ?`,
+    ).bind(...params, limit, offset),
+  ]);
+  c.header('Cache-Control', 'private, no-store');
+  return c.json({ data: rows.results, total: Number(count.results[0].total) });
 });
 
 router.post('/admin/meeting-store-catalog', adminAuthMiddleware, async (c) => {

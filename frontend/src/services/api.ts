@@ -203,8 +203,15 @@ export class ApiService {
     return apiClient.get<{ data: MeetingStore[] }>('/meeting-store-catalog', { params, signal });
   }
 
-  static async getAdminMeetingStoreCatalog() {
-    return apiClient.get<{ data: CatalogMeetingStore[] }>('/admin/meeting-store-catalog');
+  static async getAdminMeetingStoreCatalog(params: {
+    brand?: string;
+    city?: string;
+    district?: string;
+    q?: string;
+    page: number;
+    limit: number;
+  }, signal: AbortSignal) {
+    return apiClient.get<{ data: CatalogMeetingStore[]; total: number }>('/admin/meeting-store-catalog', { params, signal });
   }
 
   static async addMeetingStoreToCatalog(store: Omit<CatalogMeetingStore, 'id'>) {
