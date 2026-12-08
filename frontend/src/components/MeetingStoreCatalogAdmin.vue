@@ -77,8 +77,8 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useToast } from 'vue-toastification';
 import MeetingRegionFields from '@/components/MeetingRegionFields.vue';
 import ApiService, { type CatalogMeetingStore } from '@/services/api';
+import { meetingStoreBrandLabels as brandLabels } from '../../../shared/meetingStoreBrands';
 
-const brandLabels = { '7-11': '7-ELEVEN', familymart: '全家' };
 const form = reactive({
   brand: '' as CatalogMeetingStore['brand'] | '',
   city: '',

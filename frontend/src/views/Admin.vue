@@ -115,6 +115,16 @@
                   </option>
                 </select>
               </div>
+              <div>
+                <label for="activity-form-brand" class="label">門市品牌</label>
+                <select id="activity-form-brand" v-model="activityForm.store_brand" class="input">
+                  <option value="">未設定品牌</option>
+                  <option v-if="activityForm.store_brand && !isMeetingStoreBrand(activityForm.store_brand)" :value="activityForm.store_brand">
+                    {{ activityForm.store_brand }}
+                  </option>
+                  <option v-for="(label, brand) in meetingStoreBrandLabels" :key="brand" :value="brand">{{ label }}</option>
+                </select>
+              </div>
               <div class="md:col-span-2">
                 <label class="label">活動描述</label>
                 <textarea v-model="activityForm.description" class="input" rows="3"></textarea>
@@ -424,6 +434,7 @@ import Navigation from '@/components/Navigation.vue';
 import MeetingRegionFields from '@/components/MeetingRegionFields.vue';
 import MeetingStoreCatalogAdmin from '@/components/MeetingStoreCatalogAdmin.vue';
 import { normalizeRegionName } from '../../../shared/taiwanRegions';
+import { isMeetingStoreBrand, meetingStoreBrandLabels } from '../../../shared/meetingStoreBrands';
 
 const authStore = useAuthStore();
 const toast = useToast();
@@ -480,7 +491,7 @@ const activityGroups = computed(() => {
   groups.set('', unbranded);
   return Array.from(groups, ([brand, activities]) => ({
     brand,
-    label: brand === '7-11' ? '7-ELEVEN' : brand === 'familymart' ? '全家' : brand || '未設定品牌',
+    label: isMeetingStoreBrand(brand) ? meetingStoreBrandLabels[brand] : brand || '未設定品牌',
     activities: Array.from(activities.values())
       .sort((a, b) => Number(b.length > 1) - Number(a.length > 1))
       .flatMap((periods) => {
@@ -549,6 +560,7 @@ const activityForm = ref({
   target_count: 2,
   location_id: '',
   description: '',
+  store_brand: '',
 });
 
 const locationForm = ref({
@@ -608,6 +620,7 @@ const resetActivityForm = () => {
     target_count: 2,
     location_id: '',
     description: '',
+    store_brand: '',
   };
   showActivityForm.value = false;
 };
@@ -723,7 +736,7 @@ const deleteLocation = async (id: number) => {
 
 // 編輯活動
 const editActivity = (activity: any) => {
-  activityForm.value = { ...activity };
+  activityForm.value = { ...activity, store_brand: activity.store_brand ?? '' };
   showActivityForm.value = true;
 };
 

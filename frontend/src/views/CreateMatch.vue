@@ -54,7 +54,7 @@
             </div>
             <template v-if="selectedActivity.store_brand">
               <MeetingStorePicker
-                v-if="(selectedActivity.store_brand === '7-11' || selectedActivity.store_brand === 'familymart')
+                v-if="isMeetingStoreBrand(selectedActivity.store_brand)
                   && formData.meeting_city && formData.meeting_district"
                 :key="'catalog-' + storeContext"
                 :brand="selectedActivity.store_brand" :city="formData.meeting_city" :district="formData.meeting_district"
@@ -98,7 +98,7 @@
                 <span v-if="selectedActivity.store_brand" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium mr-2"
                   :class="selectedActivity.store_brand === '7-11' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'"
                 >
-                  {{ selectedActivity.store_brand === 'familymart' ? '全家' : selectedActivity.store_brand }}
+                  {{ isMeetingStoreBrand(selectedActivity.store_brand) ? meetingStoreBrandLabels[selectedActivity.store_brand] : selectedActivity.store_brand }}
                 </span>
                 {{ selectedActivity.title }}
               </p>
@@ -180,6 +180,7 @@ import { useToast } from 'vue-toastification';
 import Navigation from '@/components/Navigation.vue';
 import MeetingRegionFields from '@/components/MeetingRegionFields.vue';
 import MeetingStorePicker from '@/components/MeetingStorePicker.vue';
+import { isMeetingStoreBrand, meetingStoreBrandLabels } from '../../../shared/meetingStoreBrands';
 
 const router = useRouter();
 const route = useRoute();
@@ -188,15 +189,12 @@ const toast = useToast();
 const activities = ref<Activity[]>([]);
 type ActivityOption = { id: number; nameParts: { text: string; style?: string }[]; offer: string; location: string };
 const activityGroups = computed(() => {
-  const groups = {
-    '7-11': { brand: '7-11', label: '7-ELEVEN', activities: [] as ActivityOption[] },
-    familymart: { brand: 'familymart', label: '全家', activities: [] as ActivityOption[] },
-    other: { brand: 'other', label: '其他活動', activities: [] as ActivityOption[] },
-  };
+  const groups = new Map(Object.entries({ ...meetingStoreBrandLabels, other: '其他活動' })
+    .map(([brand, label]) => [brand, { brand, label, activities: [] as ActivityOption[] }]));
 
   for (const activity of activities.value) {
     const brand = activity.store_brand;
-    const key = brand === '7-11' || brand === 'familymart' ? brand : 'other';
+    const key = isMeetingStoreBrand(brand) ? brand : 'other';
     const brandPrefix = `[${key}] `;
     const title = key !== 'other' && activity.title.startsWith(brandPrefix)
       ? activity.title.slice(brandPrefix.length)
@@ -206,7 +204,7 @@ const activityGroups = computed(() => {
     const deal = typeof dealType === 'string' ? dealType.trim() : '';
     const offer = [...new Set([bundle?.[2], deal].filter(Boolean))].join(' · ');
     const name = bundle?.[1] || title;
-    groups[key].activities.push({
+    groups.get(key)?.activities.push({
       id: activity.id,
       nameParts: brand ? splitActivityProductName(name) : [{ text: name }],
       offer,
@@ -214,7 +212,7 @@ const activityGroups = computed(() => {
     });
   }
 
-  return Object.values(groups).filter((group) => group.activities.length > 0);
+  return [...groups.values()].filter((group) => group.activities.length > 0);
 });
 const isLoading = ref(false);
 const isSubmitting = ref(false);

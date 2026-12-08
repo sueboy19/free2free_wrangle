@@ -5,6 +5,7 @@ import { activePromotionSql, syncCoffeePromotions } from '../lib/promotions';
 import { adminAuthMiddleware } from '../middleware/auth';
 import type { Location, MeetingStoreCatalogEntry } from '../types';
 import { districtsForCity, normalizeRegionName, taiwanCities, taiwanDistricts } from '../../shared/taiwanRegions';
+import { isMeetingStoreBrand } from '../../shared/meetingStoreBrands';
 
 const router = new Hono<{ Bindings: Env }>();
 const districtNames = [...new Set(Object.values(taiwanDistricts).flat())];
@@ -54,7 +55,7 @@ router.get('/admin/meeting-store-catalog', adminAuthMiddleware, async (c) => {
     !/^\d+$/u.test(rawLimit) || limit < 1 || limit > 100) {
     throw Errors.validation('頁碼須為正整數，每頁可查詢 1 到 100 筆');
   }
-  if ((brand && brand !== '7-11' && brand !== 'familymart') ||
+  if ((brand && !isMeetingStoreBrand(brand)) ||
     (city && !taiwanCities.includes(city)) || (district && !districtsForCity(city).includes(district)) ||
     keyword.length > 120) {
     throw Errors.validation('請選擇有效的品牌及地區，搜尋關鍵字最多 120 字');
@@ -92,8 +93,8 @@ router.post('/admin/meeting-store-catalog', adminAuthMiddleware, async (c) => {
   const district = normalizeRegionName(body.district);
   const name = typeof body.name === 'string' ? body.name.normalize('NFKC').trim() : '';
   const address = typeof body.address === 'string' ? body.address.trim() : '';
-  if ((brand !== '7-11' && brand !== 'familymart') || !districtsForCity(city).includes(district)) {
-    throw Errors.validation('請選擇 7-ELEVEN 或全家及有效的縣市、行政區');
+  if (!isMeetingStoreBrand(brand) || !districtsForCity(city).includes(district)) {
+    throw Errors.validation('請選擇支援的品牌及有效的縣市、行政區');
   }
   if (!name || name.length > 100 || !address || address.length > 200) {
     throw Errors.validation('請填寫門市名稱與地址，名稱最多 100 字，地址最多 200 字');

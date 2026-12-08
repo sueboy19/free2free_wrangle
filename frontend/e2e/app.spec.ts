@@ -20,7 +20,7 @@ test('登入頁不提供 Instagram 登入', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Instagram/i })).toHaveCount(0);
 });
 
-test('管理後台可逐筆新增已核對的 7-ELEVEN 與全家門市', async ({ page }) => {
+test('管理後台可逐筆新增已核對的便利商店和飲料店門市', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('auth_token', 'test-admin-token');
     localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
@@ -30,6 +30,7 @@ test('管理後台可逐筆新增已核對的 7-ELEVEN 與全家門市', async (
   const entries = [
     { brand: '7-11', city: '臺北市', district: '中正區', name: '站前門市', address: '臺北市中正區館前路1號' },
     { brand: 'familymart', city: '新北市', district: '板橋區', name: '板橋店', address: '新北市板橋區文化路2號' },
+    { brand: 'kebuke', city: '臺北市', district: '中正區', name: '台北開封店', address: '臺北市中正區開封街一段11號' },
   ];
   let added = 0;
   await page.route(/\/admin\/meeting-store-catalog(?:\?|$)/, (route) => {
@@ -56,7 +57,8 @@ test('管理後台可逐筆新增已核對的 7-ELEVEN 與全家門市', async (
     await expect(rows.last()).toContainText(store.address);
   }
   await expect(rows.first()).toContainText('7-ELEVEN');
-  await expect(rows.last()).toContainText('全家');
+  await expect(rows.nth(1)).toContainText('全家');
+  await expect(rows.last()).toContainText('可不可熟成茶行');
 });
 
 test('管理後台門市分頁與品牌、地區及店名地址搜尋由 API 處理', async ({ page }) => {
@@ -814,6 +816,7 @@ test.describe('咖啡開團確認', () => {
     await page.route('**/activities?*', (route) => route.fulfill({ json: { data: [
       { id: 901, title: '拿鐵買一送一', store_brand: '7-11', target_count: 2 },
       { id: 902, title: '美式買一送一', store_brand: 'familymart', target_count: 2 },
+      { id: 903, title: '胭脂紅茶買一送一', store_brand: 'kebuke', target_count: 2 },
     ] } }));
     await page.route('**/user/meeting-stores?*', (route) => {
       const query = Object.fromEntries(new URL(route.request().url()).searchParams);
@@ -831,7 +834,9 @@ test.describe('咖啡開團確認', () => {
       const stores = query.meeting_city === '臺北市' && query.meeting_district === '中正區'
         ? query.brand === '7-11'
           ? [{ name: '車站門市', address: '臺北市中正區北平西路3號' }, { name: '公園門市', address: '臺北市中正區公園路2號' }]
-          : [{ name: '全家站前店', address: '臺北市中正區忠孝西路1號' }]
+          : query.brand === 'kebuke'
+            ? [{ name: '台北開封店', address: '臺北市中正區開封街一段11號' }]
+            : [{ name: '全家站前店', address: '臺北市中正區忠孝西路1號' }]
         : [];
       return route.fulfill({ json: { data: stores.filter((store) => store.name.includes(query.q ?? '')) } });
     });
@@ -877,6 +882,14 @@ test.describe('咖啡開團確認', () => {
     await catalog.getByRole('button', { name: /全家站前店/ }).click();
     await expect(name).toHaveValue('全家站前店');
     await expect(address).toHaveValue('臺北市中正區忠孝西路1號');
+    await expect(page.locator('optgroup[label="可不可熟成茶行"]')).toHaveCount(1);
+    await page.getByLabel('選擇活動').selectOption('903');
+    await catalogSearch.fill('開封');
+    await expect.poll(() => catalogQueries.at(-1)).toEqual({ brand: 'kebuke', meeting_city: '臺北市', meeting_district: '中正區', q: '開封' });
+    await catalog.getByRole('button', { name: /台北開封店/ }).click();
+    await expect(name).toHaveValue('台北開封店');
+    await expect(address).toHaveValue('臺北市中正區開封街一段11號');
+    await page.getByLabel('選擇活動').selectOption('902');
     await catalogSearch.fill('無符合店名');
     await expect(catalog.getByText('沒有符合的已核對門市，可直接填寫門市資料。')).toBeVisible();
     await name.fill('手動填寫全家門市');

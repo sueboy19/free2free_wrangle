@@ -9,6 +9,7 @@ import meetingSchema from '../../migrations/0006_match_meeting_details_and_uniqu
 import lifecycleSchema from '../../migrations/0007_promotion_lifecycle.sql?raw';
 import regionSchema from '../../migrations/0008_match_meeting_region.sql?raw';
 import catalogSchema from '../../migrations/0009_meeting_store_catalog.sql?raw';
+import beverageCatalogSchema from '../../migrations/0010_beverage_store_catalog.sql?raw';
 
 const secret = 'local-integration-test-secret-32-characters';
 const bindings = { ...env, JWT_SECRET: secret };
@@ -57,6 +58,7 @@ describe('Coffee match workflow', () => {
     await applySql(lifecycleSchema);
     await applySql(regionSchema);
     await applySql(catalogSchema);
+    await applySql(beverageCatalogSchema);
 
     const jwt = new JWTManager(secret);
     const [host, guest] = (await env.DB.prepare('SELECT * FROM users ORDER BY id').all<User>()).results;
@@ -295,6 +297,18 @@ describe('Coffee match workflow', () => {
       .toEqual({ data: [{ name: '港邊門市', address: '基隆市中正區忠一路4號' }] });
     expect(await (await request(catalogUrl({ q: '館前路' }), applicant)).json()).toEqual({ data: [] });
     expect((await request(catalogUrl({ brand: 'unknown' }), applicant)).status).toBe(400);
+  });
+
+  it('lets admins add a beverage store and finds it by brand and district', async () => {
+    const path = '/admin/meeting-store-catalog';
+    const store = { brand: 'kebuke', city: '臺北市', district: '中正區', name: '開封店', address: '開封街一段11號' };
+    expect((await request(path, organizer, 'POST', store)).status).toBe(201);
+    expect(await (await request(path + '?brand=kebuke&q=開封街', organizer)).json())
+      .toMatchObject({ data: [{ name: store.name, brand: store.brand }], total: 1 });
+    expect(await (await request(catalogUrl({ brand: 'kebuke', q: '開封' }), applicant)).json())
+      .toEqual({ data: [{ name: store.name, address: '臺北市中正區開封街一段11號' }] });
+    expect(await (await request(catalogUrl({ brand: '7-11', q: '開封' }), applicant)).json())
+      .toEqual({ data: [] });
   });
 
   it('paginates the admin catalog and combines brand, region and keyword on the server', async () => {

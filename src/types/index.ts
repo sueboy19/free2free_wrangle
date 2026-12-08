@@ -1,5 +1,7 @@
+import type { MeetingStoreBrand } from '../../shared/meetingStoreBrands';
+
 export type SocialProvider = 'facebook' | 'instagram' | 'google' | 'line';
-export type StoreBrand = '7-11' | 'familymart';
+export type StoreBrand = MeetingStoreBrand;
 
 export interface MeetingStoreCatalogEntry {
   id: number;

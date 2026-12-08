@@ -1,6 +1,7 @@
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
 import type { Match, MatchQuery, MeetingStore } from '@/lib/matches';
 import { useToast } from 'vue-toastification';
+import type { MeetingStoreBrand } from '../../../shared/meetingStoreBrands';
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
 // 移除結尾的斜線以避免雙斜線問題
@@ -50,7 +51,7 @@ export interface ManagedLocation {
 
 export interface CatalogMeetingStore extends MeetingStore {
   id: number;
-  brand: '7-11' | 'familymart';
+  brand: MeetingStoreBrand;
   city: string;
   district: string;
 }

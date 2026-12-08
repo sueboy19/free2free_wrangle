@@ -4,6 +4,7 @@ import { Errors } from '../lib/errors';
 import { nextDay, taipeiDayStart } from '../lib/dates';
 import { activePromotionSql, CURRENT_UTC, matchActivityField } from '../lib/promotions';
 import { normalizeRegionName, districtsForCity } from '../../shared/taiwanRegions';
+import { isMeetingStoreBrand } from '../../shared/meetingStoreBrands';
 
 const router = new Hono<{ Bindings: Env }>();
 
@@ -16,7 +17,7 @@ router.get('/meeting-store-catalog', authMiddleware, async (c) => {
   const city = normalizeRegionName(c.req.query('meeting_city'));
   const district = normalizeRegionName(c.req.query('meeting_district'));
   const keyword = normalizeRegionName(c.req.query('q')?.normalize('NFKC'));
-  if ((brand !== '7-11' && brand !== 'familymart') ||
+  if (!isMeetingStoreBrand(brand) ||
     !districtsForCity(city).includes(district) || keyword.length > 120) {
     throw Errors.validation('請選擇有效的品牌及見面地區，搜尋關鍵字最多 120 字');
   }
