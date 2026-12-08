@@ -44,3 +44,21 @@ npx wrangler d1 execute free2free-db --local --persist-to .wrangler/store-catalo
 ```powershell
 npx wrangler d1 execute free2free-db --remote --env production --file data/beverage-store-catalog.sql
 ```
+
+## 50 嵐與 CoCo 都可
+
+`50lan-coco-store-catalog.sql` 是 2026-12-08 核對的門市快照，涵蓋 18 個縣市與 173 個行政區，共 **770 筆**。店名和門牌取自下列品牌點餐頁，縣市和行政區按[國土測繪中心行政區資料](https://data.gov.tw/dataset/102011)整理。新竹清大店和新竹東門店的點餐地址省略行政區，依[經濟部飲料店業開放資料](https://data.gov.tw/dataset/32685)的同門牌登記補上東區。
+
+| 品牌 | 門市數 | 點餐頁來源 |
+| --- | ---: | --- |
+| 50 嵐 | 417 | [你訂北區與高屏臺 287 筆](https://order.nidin.shop/brand/50lantea)、[快一點中區 130 筆](https://order.quickclick.cc/tw/portals/50lan/) |
+| CoCo 都可 | 353 | [CoCo 都可品牌點餐頁](https://order.nidin.shop/brand/cocotea) |
+
+快照以官方點餐頁可核對名址的門市為準。50 嵐中區有 18 筆點餐頁標為不可用，這次略過。50 嵐臺南區未取得可逐筆核對的官方清單。資料整理時按品牌和正規化門牌檢查重複，SQL 以品牌、縣市、行政區、店名和地址五欄判斷是否已收錄。
+
+先套用遷移 `0011`，再獨立匯入本檔。在本機驗證可執行：
+
+```powershell
+npx wrangler d1 migrations apply free2free-db --local --persist-to .wrangler/store-catalog-local
+npx wrangler d1 execute free2free-db --local --persist-to .wrangler/store-catalog-local --file data/50lan-coco-store-catalog.sql
+```
