@@ -11,7 +11,9 @@
           <label for="catalog-brand" class="label">品牌 *</label>
           <select id="catalog-brand" v-model="form.brand" class="input" required>
             <option value="" disabled>請選擇品牌</option>
-            <option v-for="(label, brand) in brandLabels" :key="brand" :value="brand">{{ label }}</option>
+            <optgroup v-for="group in brandGroups" :key="group.key" :label="group.label">
+              <option v-for="[value, label] in group.brands" :key="value" :value="value">{{ label }}</option>
+            </optgroup>
           </select>
         </div>
         <MeetingRegionFields v-model:city="form.city" v-model:district="form.district" id-prefix="catalog" required />
@@ -39,7 +41,9 @@
           <label for="catalog-filter-brand" class="label">品牌</label>
           <select id="catalog-filter-brand" v-model="brand" class="input h-12">
             <option value="">全部品牌</option>
-            <option v-for="(label, value) in brandLabels" :key="value" :value="value">{{ label }}</option>
+            <optgroup v-for="group in brandGroups" :key="group.key" :label="group.label">
+              <option v-for="[value, label] in group.brands" :key="value" :value="value">{{ label }}</option>
+            </optgroup>
           </select>
         </div>
         <MeetingRegionFields v-model:city="city" v-model:district="district" id-prefix="catalog-filter" />
@@ -62,12 +66,19 @@
     </p>
     <template v-else>
       <p role="status" class="text-sm text-gray-600">共 {{ total }} 筆門市</p>
-      <ul aria-label="門市清單" class="card divide-y divide-gray-200">
-        <li v-for="store in stores" :key="store.id" class="py-3 first:pt-0 last:pb-0">
-          <p class="break-words font-semibold">{{ brandLabels[store.brand] }} · {{ store.name }}</p>
-          <p class="mt-1 break-words text-sm text-gray-600">{{ store.address }}</p>
-        </li>
-      </ul>
+      <div role="group" aria-label="門市清單" class="space-y-4">
+        <section v-for="group in storeGroups" :key="group.key" class="card !p-0 overflow-hidden">
+          <h3 :id="'catalog-group-' + group.key" :class="group.headingClass" class="px-4 py-2 font-semibold">
+            {{ group.label }}
+          </h3>
+          <ul :aria-labelledby="'catalog-group-' + group.key" class="divide-y divide-gray-200 px-4">
+            <li v-for="store in group.stores" :key="store.id" class="py-3">
+              <p class="break-words font-semibold">{{ brandLabels[store.brand] }} · {{ store.name }}</p>
+              <p class="mt-1 break-words text-sm text-gray-600">{{ store.address }}</p>
+            </li>
+          </ul>
+        </section>
+      </div>
     </template>
   </section>
 </template>
@@ -78,6 +89,20 @@ import { useToast } from 'vue-toastification';
 import MeetingRegionFields from '@/components/MeetingRegionFields.vue';
 import ApiService, { type CatalogMeetingStore } from '@/services/api';
 import { meetingStoreBrandLabels as brandLabels } from '../../../shared/meetingStoreBrands';
+
+const categories = [
+  { key: 'convenience', label: '便利商店', headingClass: 'bg-amber-50 text-amber-900' },
+  { key: 'beverage', label: '飲料店', headingClass: 'bg-emerald-50 text-emerald-900' },
+] as const;
+
+function storeCategory(brand: string) {
+  return brand === '7-11' || brand === 'familymart' ? 'convenience' : 'beverage';
+}
+
+const brandGroups = categories.map((category) => ({
+  ...category,
+  brands: Object.entries(brandLabels).filter(([brand]) => storeCategory(brand) === category.key),
+}));
 
 const form = reactive({
   brand: '' as CatalogMeetingStore['brand'] | '',
@@ -95,6 +120,10 @@ const search = ref('');
 const page = ref(1);
 const refresh = ref(0);
 const stores = ref<CatalogMeetingStore[]>([]);
+const storeGroups = computed(() => categories.map((category) => ({
+  ...category,
+  stores: stores.value.filter((store) => storeCategory(store.brand) === category.key),
+})).filter((group) => group.stores.length > 0));
 const total = ref(0);
 const loading = ref(true);
 const loadError = ref(false);

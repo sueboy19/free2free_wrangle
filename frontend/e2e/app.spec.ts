@@ -47,7 +47,11 @@ test('管理後台可逐筆新增已核對的便利商店和飲料店門市', as
   await page.getByRole('button', { name: '門市管理', exact: true }).click();
   await expect(page.getByText('尚未收錄門市')).toBeVisible();
   const form = page.getByRole('form', { name: '新增門市' });
-  const rows = page.getByRole('list', { name: '門市清單' }).getByRole('listitem');
+  const brandPicker = form.getByLabel('品牌 *', { exact: true });
+  await expect(brandPicker.locator('optgroup[label="便利商店"] option')).toHaveText(['7-ELEVEN', '全家']);
+  await expect(brandPicker.locator('optgroup[label="飲料店"] option[value="coco"]')).toHaveText('CoCo 都可');
+  const catalog = page.getByRole('group', { name: '門市清單' });
+  const rows = catalog.getByRole('listitem');
   for (const [index, store] of entries.entries()) {
     await form.getByLabel('品牌 *', { exact: true }).selectOption(store.brand);
     await form.getByLabel('縣市 *', { exact: true }).selectOption(store.city);
@@ -63,6 +67,8 @@ test('管理後台可逐筆新增已核對的便利商店和飲料店門市', as
   await expect(rows.nth(2)).toContainText('可不可熟成茶行');
   await expect(rows.nth(3)).toContainText('50 嵐');
   await expect(rows.last()).toContainText('CoCo 都可');
+  await expect(catalog.getByRole('list', { name: '便利商店' }).getByRole('listitem')).toHaveCount(2);
+  await expect(catalog.getByRole('list', { name: '飲料店' }).getByRole('listitem')).toHaveCount(3);
 });
 
 test('管理後台門市分頁與品牌、地區及店名地址搜尋由 API 處理', async ({ page }) => {
@@ -103,15 +109,24 @@ test('管理後台門市分頁與品牌、地區及店名地址搜尋由 API 處
   const city = filters.getByLabel('縣市', { exact: true });
   const district = filters.getByLabel('行政區', { exact: true });
   const search = filters.getByRole('searchbox');
-  const rows = page.getByRole('list', { name: '門市清單' }).getByRole('listitem');
+  const brandPicker = filters.getByLabel('品牌', { exact: true });
+  await expect(brandPicker.locator('optgroup[label="便利商店"] option')).toHaveText(['7-ELEVEN', '全家']);
+  await expect(brandPicker.locator('optgroup[label="飲料店"] option[value="50lan"]')).toHaveText('50 嵐');
+  const catalog = page.getByRole('group', { name: '門市清單' });
+  const convenience = catalog.getByRole('list', { name: '便利商店' });
+  const beverages = catalog.getByRole('list', { name: '飲料店' });
+  const rows = catalog.getByRole('listitem');
   const pagination = page.getByRole('navigation', { name: '門市分頁' });
   const next = pagination.getByRole('button', { name: '下一頁' });
   const previous = pagination.getByRole('button', { name: '上一頁' });
   await expect(rows).toHaveCount(25);
   expect(queries).toEqual([{ page: '1', limit: '25' }]);
   await expect(previous).toBeDisabled();
+  await expect(beverages).toHaveCount(0);
   await next.click();
   await expect(rows).toHaveCount(6);
+  await expect(convenience.getByRole('listitem')).toHaveCount(4);
+  await expect(beverages.getByRole('listitem')).toHaveCount(2);
   expect(queries.at(-1)).toEqual({ page: '2', limit: '25' });
   await expect(next).toBeDisabled();
   await previous.click();
@@ -143,6 +158,8 @@ test('管理後台門市分頁與品牌、地區及店名地址搜尋由 API 處
   for (const [brand, name] of [['50lan', '50 嵐站前店'], ['coco', 'CoCo 站前店']]) {
     await filters.getByLabel('品牌', { exact: true }).selectOption(brand);
     await expect(rows).toHaveCount(1);
+    await expect(convenience).toHaveCount(0);
+    await expect(beverages).toBeVisible();
     await expect(rows.first()).toContainText(name);
     expect(queries.at(-1)).toEqual({ brand, page: '1', limit: '25' });
   }
