@@ -31,6 +31,8 @@ test('管理後台可逐筆新增已核對的便利商店和飲料店門市', as
     { brand: '7-11', city: '臺北市', district: '中正區', name: '站前門市', address: '臺北市中正區館前路1號' },
     { brand: 'familymart', city: '新北市', district: '板橋區', name: '板橋店', address: '新北市板橋區文化路2號' },
     { brand: 'kebuke', city: '臺北市', district: '中正區', name: '台北開封店', address: '臺北市中正區開封街一段11號' },
+    { brand: '50lan', city: '臺北市', district: '南港區', name: '南港CITYLINK店', address: '臺北市南港區新光里忠孝東路七段369號' },
+    { brand: 'coco', city: '臺北市', district: '信義區', name: '台北大巨蛋店', address: '臺北市信義區忠孝東路四段517號' },
   ];
   let added = 0;
   await page.route(/\/admin\/meeting-store-catalog(?:\?|$)/, (route) => {
@@ -58,7 +60,9 @@ test('管理後台可逐筆新增已核對的便利商店和飲料店門市', as
   }
   await expect(rows.first()).toContainText('7-ELEVEN');
   await expect(rows.nth(1)).toContainText('全家');
-  await expect(rows.last()).toContainText('可不可熟成茶行');
+  await expect(rows.nth(2)).toContainText('可不可熟成茶行');
+  await expect(rows.nth(3)).toContainText('50 嵐');
+  await expect(rows.last()).toContainText('CoCo 都可');
 });
 
 test('管理後台門市分頁與品牌、地區及店名地址搜尋由 API 處理', async ({ page }) => {
@@ -77,6 +81,8 @@ test('管理後台門市分頁與品牌、地區及店名地址搜尋由 API 處
     { ...original, id: 31, brand: 'familymart', name: '其他品牌', address: '臺北市中正區館前路26號' },
     { ...original, id: 32, city: '基隆市', name: '其他縣市', address: '基隆市中正區館前路26號' },
     { ...original, id: 33, district: '大安區', name: '其他行政區', address: '臺北市大安區館前路26號' },
+    { ...original, id: 34, brand: '50lan', name: '50 嵐站前店', address: '臺北市中正區館前路50號' },
+    { ...original, id: 35, brand: 'coco', name: 'CoCo 站前店', address: '臺北市中正區館前路51號' },
   ];
   const queries: Array<Record<string, string>> = [];
   await page.route('**/admin/meeting-store-catalog?*', route => {
@@ -105,7 +111,7 @@ test('管理後台門市分頁與品牌、地區及店名地址搜尋由 API 處
   expect(queries).toEqual([{ page: '1', limit: '25' }]);
   await expect(previous).toBeDisabled();
   await next.click();
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(6);
   expect(queries.at(-1)).toEqual({ page: '2', limit: '25' });
   await expect(next).toBeDisabled();
   await previous.click();
@@ -134,6 +140,12 @@ test('管理後台門市分頁與品牌、地區及店名地址搜尋由 API 處
   await expect(rows).toHaveCount(25);
   await expect(district).toBeDisabled();
   expect(queries.at(-1)).toEqual({ page: '1', limit: '25' });
+  for (const [brand, name] of [['50lan', '50 嵐站前店'], ['coco', 'CoCo 站前店']]) {
+    await filters.getByLabel('品牌', { exact: true }).selectOption(brand);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText(name);
+    expect(queries.at(-1)).toEqual({ brand, page: '1', limit: '25' });
+  }
 });
 
 test('管理後台地點可合併縣市、行政區、名稱或地址搜尋', async ({ page }) => {
@@ -817,6 +829,8 @@ test.describe('咖啡開團確認', () => {
       { id: 901, title: '拿鐵買一送一', store_brand: '7-11', target_count: 2 },
       { id: 902, title: '美式買一送一', store_brand: 'familymart', target_count: 2 },
       { id: 903, title: '胭脂紅茶買一送一', store_brand: 'kebuke', target_count: 2 },
+      { id: 904, title: '紅茶活動', store_brand: '50lan', target_count: 2 },
+      { id: 905, title: '奶茶活動', store_brand: 'coco', target_count: 2 },
     ] } }));
     await page.route('**/user/meeting-stores?*', (route) => {
       const query = Object.fromEntries(new URL(route.request().url()).searchParams);
@@ -831,13 +845,19 @@ test.describe('咖啡開團確認', () => {
     await page.route('**/meeting-store-catalog?*', (route) => {
       const query = Object.fromEntries(new URL(route.request().url()).searchParams);
       catalogQueries.push(query);
+      const teaStores = [
+        { brand: '50lan', district: '南港區', name: '南港CITYLINK店', address: '臺北市南港區新光里忠孝東路七段369號' },
+        { brand: 'coco', district: '信義區', name: '台北大巨蛋店', address: '臺北市信義區忠孝東路四段517號' },
+      ];
       const stores = query.meeting_city === '臺北市' && query.meeting_district === '中正區'
         ? query.brand === '7-11'
           ? [{ name: '車站門市', address: '臺北市中正區北平西路3號' }, { name: '公園門市', address: '臺北市中正區公園路2號' }]
           : query.brand === 'kebuke'
             ? [{ name: '台北開封店', address: '臺北市中正區開封街一段11號' }]
             : [{ name: '全家站前店', address: '臺北市中正區忠孝西路1號' }]
-        : [];
+        : query.meeting_city === '臺北市'
+          ? teaStores.filter(store => store.brand === query.brand && store.district === query.meeting_district)
+          : [];
       return route.fulfill({ json: { data: stores.filter((store) => store.name.includes(query.q ?? '')) } });
     });
     await page.route('**/matches', (route) => route.fulfill({ json: { data: { id: 902 } } }));
@@ -889,7 +909,21 @@ test.describe('咖啡開團確認', () => {
     await catalog.getByRole('button', { name: /台北開封店/ }).click();
     await expect(name).toHaveValue('台北開封店');
     await expect(address).toHaveValue('臺北市中正區開封街一段11號');
+    for (const [id, label, brand, region, term, storeName, storeAddress] of [
+      ['904', '50 嵐', '50lan', '南港區', 'CITYLINK', '南港CITYLINK店', '臺北市南港區新光里忠孝東路七段369號'],
+      ['905', 'CoCo 都可', 'coco', '信義區', '大巨蛋', '台北大巨蛋店', '臺北市信義區忠孝東路四段517號'],
+    ]) {
+      await expect(page.locator('optgroup').filter({ has: page.locator(`option[value="${id}"]`) })).toHaveAttribute('label', label);
+      await page.getByLabel('選擇活動').selectOption(id);
+      await district.selectOption(region);
+      await catalogSearch.fill(term);
+      await expect.poll(() => catalogQueries.at(-1)).toEqual({ brand, meeting_city: '臺北市', meeting_district: region, q: term });
+      await catalog.getByRole('button', { name: new RegExp(storeName) }).click();
+      await expect(name).toHaveValue(storeName);
+      await expect(address).toHaveValue(storeAddress);
+    }
     await page.getByLabel('選擇活動').selectOption('902');
+    await district.selectOption('中正區');
     await catalogSearch.fill('無符合店名');
     await expect(catalog.getByText('沒有符合的已核對門市，可直接填寫門市資料。')).toBeVisible();
     await name.fill('手動填寫全家門市');

@@ -7,6 +7,8 @@ export const meetingStoreBrandLabels = {
   milksha: '迷客夏',
   guiji: '龜記茗品',
   teamagic: '茶之魔手',
+  '50lan': '50 嵐',
+  coco: 'CoCo 都可',
 } as const;
 
 export type MeetingStoreBrand = keyof typeof meetingStoreBrandLabels;

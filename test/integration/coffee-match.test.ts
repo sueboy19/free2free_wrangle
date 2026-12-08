@@ -10,6 +10,7 @@ import lifecycleSchema from '../../migrations/0007_promotion_lifecycle.sql?raw';
 import regionSchema from '../../migrations/0008_match_meeting_region.sql?raw';
 import catalogSchema from '../../migrations/0009_meeting_store_catalog.sql?raw';
 import beverageCatalogSchema from '../../migrations/0010_beverage_store_catalog.sql?raw';
+import teaChainCatalogSchema from '../../migrations/0011_50lan_coco_store_catalog.sql?raw';
 
 const secret = 'local-integration-test-secret-32-characters';
 const bindings = { ...env, JWT_SECRET: secret };
@@ -59,6 +60,7 @@ describe('Coffee match workflow', () => {
     await applySql(regionSchema);
     await applySql(catalogSchema);
     await applySql(beverageCatalogSchema);
+    await applySql(teaChainCatalogSchema);
 
     const jwt = new JWTManager(secret);
     const [host, guest] = (await env.DB.prepare('SELECT * FROM users ORDER BY id').all<User>()).results;
@@ -308,6 +310,21 @@ describe('Coffee match workflow', () => {
     expect(await (await request(catalogUrl({ brand: 'kebuke', q: '開封' }), applicant)).json())
       .toEqual({ data: [{ name: store.name, address: '臺北市中正區開封街一段11號' }] });
     expect(await (await request(catalogUrl({ brand: '7-11', q: '開封' }), applicant)).json())
+      .toEqual({ data: [] });
+  });
+
+  it.each(['50lan', 'coco'])('registers and searches %s stores with existing brand isolation', async (brand) => {
+    const path = '/admin/meeting-store-catalog';
+    const store = { brand, city: '臺北市', district: '中正區', name: '測試站前店', address: '開封街一段11號' };
+    expect((await request(path, organizer, 'POST', store)).status).toBe(201);
+    expect((await request(path, organizer, 'POST', store)).status).toBe(409);
+    expect(await (await request(path + '?brand=' + brand + '&district=中正區&city=臺北市&q=開封街', organizer)).json())
+      .toMatchObject({ data: [{ brand, name: store.name }], total: 1 });
+    expect(await (await request(catalogUrl({ brand, q: '站前' }), applicant)).json())
+      .toEqual({ data: [{ name: store.name, address: '臺北市中正區開封街一段11號' }] });
+    expect(await (await request(catalogUrl({ brand, q: '站前', meeting_district: '大安區' }), applicant)).json())
+      .toEqual({ data: [] });
+    expect(await (await request(catalogUrl({ brand: '7-11', q: store.name }), applicant)).json())
       .toEqual({ data: [] });
   });
 
