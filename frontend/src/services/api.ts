@@ -250,6 +250,10 @@ export class ApiService {
     return apiClient.post<{ data: { status: string } }>(`/matches/${id}/join`);
   }
 
+  static async cancelMatch(id: number) {
+    return apiClient.put(`/matches/${id}/status`, { status: 'cancelled' });
+  }
+
   static async completeMatch(id: number) {
     return apiClient.put(`/matches/${id}/status`, { status: 'completed' });
   }

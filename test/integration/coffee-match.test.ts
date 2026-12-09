@@ -282,12 +282,31 @@ describe('Coffee match workflow', () => {
     expect(await (await request(path)).json()).toMatchObject({ data: { ...taipeiRegion, meeting_name: null, meeting_address: null } });
     expect(await (await request(path, organizer)).json()).toMatchObject({ data: { meeting_name: '台北測試門市', meeting_address: '台北市測試路 1 號' } });
 
-    await request(path + '/status', organizer, 'PUT', { status: 'cancelled' });
+    const available = () => request('/matches').then((response) => response.json<{ data: { id: number }[] }>());
+    expect((await available()).data.some(({ id }) => id === match.id)).toBe(true);
+    const cancel = (token?: string) => request(path + '/status', token, 'PUT', { status: 'cancelled' });
+    expect((await cancel()).status).toBe(401);
+    expect((await cancel(applicant)).status).toBe(403);
+    expect(await (await cancel(organizer)).json()).toMatchObject({ data: { id: match.id, status: 'cancelled' } });
+    expect((await cancel(organizer)).status).toBe(200);
+    expect(await (await request(path)).json()).toMatchObject({ data: { id: match.id, status: 'cancelled' } });
+    expect((await available()).data.some(({ id }) => id === match.id)).toBe(false);
+    expect((await request(path + '/join', applicant, 'POST')).status).toBe(409);
+    expect(await (await request(path + '/participants', organizer)).json()).toMatchObject({
+      data: [{ id: application.id, status: 'approved' }],
+    });
     const history = await request('/user/matches?status=all', applicant);
     expect(await history.json()).toMatchObject({ data: expect.arrayContaining([
       expect.objectContaining({ id: match.id, status: 'cancelled', participation_status: 'approved' }),
     ]) });
   });
+  it('does not let a stale cancellation override a completed match', async () => {
+    const path = '/matches/2/status';
+    expect((await request(path, organizer, 'PUT', { status: 'completed' })).status).toBe(200);
+    expect((await request(path, organizer, 'PUT', { status: 'cancelled' })).status).toBe(409);
+    expect(await (await request('/matches/2')).json()).toMatchObject({ data: { status: 'completed' } });
+  });
+
   it('atomically limits a buy-one-get-one match to one approved guest and rejects new applications while full', async () => {
     const other = await addApplicant(3);
     const late = await addApplicant(4);

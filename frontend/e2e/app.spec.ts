@@ -158,6 +158,57 @@ test('只有主揪能撤回報名並保留名單', async ({ page }) => {
   await expect(page.getByRole('button', { name: '撤回報名', exact: true })).toHaveCount(1);
 });
 
+test('主揪確認取消後保留原連結和報名名單', async ({ page, baseURL }) => {
+  const path = '/matches/952';
+  let status = 'open';
+  let cancellations = 0;
+  await page.addInitScript(() => {
+    localStorage.setItem('auth_token', 'cancel-test-token');
+    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試主揪' }));
+  });
+  await page.route((url) => url.pathname.endsWith(path), (route) => {
+    if (route.request().isNavigationRequest()) return route.continue();
+    return route.fulfill({ json: { data: {
+      id: 952, organizer_id: 1, match_time: '2099-05-08T04:20:00.000Z', status,
+      activity: { title: '取消揪團測試', target_count: 2 },
+    } } });
+  });
+  await page.route('**' + path + '/participants', (route) => route.fulfill({ json: {
+    data: [{ id: 3, status: 'pending', user: { name: '測試報名者' } }],
+  } }));
+  await page.route('**' + path + '/status', (route) => {
+    expect(route.request().headers().authorization).toBe('Bearer cancel-test-token');
+    expect(route.request().method()).toBe('PUT');
+    expect(route.request().postDataJSON()).toEqual({ status: 'cancelled' });
+    cancellations++;
+    status = 'cancelled';
+    return route.fulfill({ json: { data: { id: 952, status } } });
+  });
+
+  await page.goto(path);
+  await expect(page.getByText('測試報名者', { exact: true })).toBeVisible();
+  const cancelButton = page.getByRole('button', { name: '取消揪團', exact: true });
+  await cancelButton.click();
+  const dialog = page.getByRole('dialog', { name: '取消揪團？' });
+  await expect(dialog).toContainText('原連結和報名紀錄會保留');
+  await dialog.getByRole('button', { name: '保留揪團' }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(cancelButton).toBeEnabled();
+  expect(cancellations).toBe(0);
+
+  await cancelButton.click();
+  await dialog.getByRole('button', { name: '確認取消揪團' }).click();
+  await expect(page.getByText('已取消', { exact: true }).first()).toBeVisible();
+  await expect(cancelButton).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '通過', exact: true })).toHaveCount(0);
+  expect(cancellations).toBe(1);
+  await expect(page).toHaveURL(new URL(path, baseURL).href);
+  await page.reload();
+  await expect(page.getByText('已取消', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('測試報名者', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: '分享到 LINE' })).toBeVisible();
+});
+
 test('主揪完成揪團後，雙方能互評並在重新整理後看到結果', async ({ page }) => {
   const path = '/matches/954';
   let status = 'open';
