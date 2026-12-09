@@ -935,24 +935,29 @@ test('建立配對按品牌分組，並預選首頁最新的週期優惠', async
     offer(967, '一般美式優惠', '2026-12-05T16:00:00Z', { source: 'cpok' }),
     offer(958, latestTitle, '2026-12-05T16:00:00Z'),
   ];
-  await page.route('**/promotions', (route) => route.fulfill({ json: { data: promotions } }));
+  const coffeeDeals = [
+    offer(980, '[7-11] 精品拿鐵100杯送45杯', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '9,000元(平均63元/件)' }),
+    offer(981, '[7-11] 精品美式100杯送45杯', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '8,000元(平均56元/件)' }),
+    offer(982, '[7-11] 大杯熱精品拿鐵', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '買一送一(55元/杯)' }),
+    offer(983, '[7-11] 精品咖啡', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '滿250元送濾掛咖啡(可累贈)' }),
+    offer(984, '[7-11] 特大杯熱濃萃美式', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '買一送一(33元/杯)' }),
+    offer(985, '[7-11] 大杯熱珍珠歐蕾', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '買一送一(38元/杯)' }),
+    offer(986, '[7-11] 中杯熱厚乳拿鐵', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '買一送一(43元/杯)' }),
+    offer(987, '[familymart] 450毫升冰冷萃燕麥奶拿鐵無糖', '2026-12-05T16:00:00Z', { source: 'cpok', deal: '' }),
+    offer(988, '[7-11] 冰糖焦糖瑪奇朵 12oz', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '' }),
+    offer(989, '[7-11] 山霧特調 Iced Mocha', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '' }),
+  ];
+  const betterDeal = offer(992, '特大杯冰美式', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '買1杯送2杯' });
+  let includeBetterDeal = false;
+  const availableOffers = () => [...promotions, ...coffeeDeals, ...(includeBetterDeal ? [betterDeal] : [])];
+  await page.route('**/promotions', (route) => route.fulfill({ json: { data: availableOffers() } }));
   await page.route('**/activities?*', (route) => {
     expect(new URL(route.request().url()).searchParams.get('available')).toBe('true');
     return route.fulfill({
       json: { data: [
-        ...promotions,
-        offer(980, '[7-11] 精品拿鐵100杯送45杯', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '9,000元(平均63元/件)' }),
-        offer(981, '[7-11] 精品美式100杯送45杯', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '8,000元(平均56元/件)' }),
-        offer(982, '[7-11] 大杯熱精品拿鐵', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '買一送一(55元/杯)' }),
-        offer(983, '[7-11] 精品咖啡', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '滿250元送濾掛咖啡(可累贈)' }),
-        offer(984, '[7-11] 特大杯熱濃萃美式', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '買一送一(33元/杯)' }),
-        offer(985, '[7-11] 大杯熱珍珠歐蕾', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '買一送一(38元/杯)' }),
-        offer(986, '[7-11] 中杯熱厚乳拿鐵', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok', deal: '買一送一(43元/杯)' }),
-        offer(987, '[familymart] 450毫升冰冷萃燕麥奶拿鐵無糖', '2026-12-05T16:00:00Z', { source: 'cpok' }),
-        offer(988, '[7-11] 冰糖焦糖瑪奇朵 12oz', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok' }),
-        offer(989, '[7-11] 山霧特調 Iced Mocha', '2026-12-05T16:00:00Z', { brand: '7-11', source: 'cpok' }),
+        ...availableOffers(),
         { id: 990, title: '羽毛球雙打', target_count: 4, location_name: '台北車站' },
-        offer(991, '其他品牌優惠', '2026-12-05T16:00:00Z', { brand: 'other-brand', source: 'cpok' }),
+        offer(991, '其他品牌優惠', '2026-12-05T16:00:00Z', { brand: 'other-brand', source: 'cpok', deal: '' }),
       ] },
     });
   });
@@ -966,6 +971,15 @@ test('建立配對按品牌分組，並預選首頁最新的週期優惠', async
   await page.goto('/');
   const offers = page.getByRole('region', { name: '咖啡優惠' });
   await expect(offers.getByRole('article')).toHaveCount(6);
+  const americano = offers.getByRole('article').first();
+  await expect(americano.getByRole('heading')).toHaveText('[7-11] 特大杯熱濃萃美式');
+  await expect(americano.getByText('買一送一(33元/杯)')).toBeVisible();
+  includeBetterDeal = true;
+  await page.reload();
+  await expect(offers.getByRole('article').first().getByRole('heading')).toHaveText('特大杯冰美式');
+  await expect(offers.getByRole('article').nth(1).getByRole('heading')).toHaveText('[7-11] 特大杯熱濃萃美式');
+  await offers.getByRole('button', { name: '顯示更多優惠' }).click();
+  await offers.getByRole('button', { name: '顯示更多優惠' }).click();
   const latestCard = offers.getByRole('article', { name: latestTitle, exact: true });
   await expect(latestCard.getByText('每月 6 號', { exact: true })).toBeVisible();
   for (const id of [961, 962]) {
@@ -993,8 +1007,8 @@ test('建立配對按品牌分組，並預選首頁最新的週期優惠', async
       ids: Array.from(group.querySelectorAll('option'), (option) => option.value),
     })));
   expect(groups).toEqual([
-    { label: '7-ELEVEN', ids: ['964', '980', '981', '982', '983', '984', '985', '986', '988', '989'] },
-    { label: '全家', ids: ['958', '963', '965', '966', '967', '987'] },
+    { label: '7-ELEVEN', ids: ['992', '984', '985', '986', '982', '964', '980', '981', '983', '988', '989'] },
+    { label: '全家', ids: ['965', '958', '963', '966', '967', '987'] },
     { label: '其他活動', ids: ['990', '991'] },
   ]);
   await expect(page.getByText('這項優惠目前無法開團，請選擇其他活動。')).toHaveCount(0);

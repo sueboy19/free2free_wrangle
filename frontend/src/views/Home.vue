@@ -50,6 +50,7 @@
               {{ promo.name }}
             </h3>
             <p class="mb-4 text-sm text-gray-600">
+              <span v-if="promo.deal" class="block font-semibold">{{ promo.deal }}</span>
               <span v-if="promo.schedule" class="block">{{ promo.schedule }}</span>
               <span v-if="promo.deadline" class="block">有效期限 {{ promo.deadline }}</span>
               <span v-if="!promo.schedule && !promo.deadline">來源未提供優惠期限</span>
@@ -264,7 +265,8 @@
 import { computed, ref, onMounted } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { formatMeetingRegion, type Match } from '@/lib/matches';
-import { groupRecurringActivities } from '@/lib/recurringActivities';
+import { sortByPromotionValue } from '@/lib/promotionOrder';
+import { groupRecurringActivities, readPromotionMetadata } from '@/lib/recurringActivities';
 import { format } from 'date-fns';
 import { zhTW } from 'date-fns/locale';
 import ApiService, { type CoffeePromotion } from '@/services/api';
@@ -283,17 +285,21 @@ const visibleOffers = ref(6);
 const promotionDateFormat = new Intl.DateTimeFormat('zh-TW', {
   timeZone: 'Asia/Taipei', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
-const displayedPromotions = computed(() =>
-  groupRecurringActivities(coffeePromotions.value).items.map(({ activity, name, monthlyDay }) => {
+const displayedPromotions = computed(() => {
+  const { items } = groupRecurringActivities(coffeePromotions.value);
+  return sortByPromotionValue(items, ({ activity }) => activity).map(({ activity, name, monthlyDay }) => {
     const end = activity.promotion_ends_at ? Date.parse(activity.promotion_ends_at) : NaN;
+    const dealType = readPromotionMetadata(activity.metadata)?.deal_type;
+    const deal = typeof dealType === 'string' ? dealType.trim() : '';
     return {
       ...activity,
       name,
+      deal: name.includes(deal) ? '' : deal,
       schedule: monthlyDay ? `每月 ${monthlyDay} 號` : null,
       deadline: Number.isFinite(end) ? promotionDateFormat.format(end - 1) : null,
     };
-  }),
-);
+  });
+});
 const visiblePromotions = computed(() => displayedPromotions.value.slice(0, visibleOffers.value));
 
 const loadCoffeePromotions = async () => {

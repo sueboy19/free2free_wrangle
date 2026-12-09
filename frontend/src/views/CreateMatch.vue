@@ -174,6 +174,7 @@ import { useRouter, useRoute } from 'vue-router';
 import { format } from 'date-fns';
 import { formatMeetingRegion, type MeetingStore } from '@/lib/matches';
 import { splitActivityProductName } from '@/lib/activityProductKeywords';
+import { sortByPromotionValue } from '@/lib/promotionOrder';
 import { groupRecurringActivities, readPromotionMetadata } from '@/lib/recurringActivities';
 import ApiService, { type Activity } from '@/services/api';
 import { useToast } from 'vue-toastification';
@@ -192,7 +193,7 @@ const activityGroups = computed(() => {
   const groups = new Map(Object.entries({ ...meetingStoreBrandLabels, other: '其他活動' })
     .map(([brand, label]) => [brand, { brand, label, activities: [] as ActivityOption[] }]));
 
-  for (const activity of activities.value) {
+  for (const activity of sortByPromotionValue(activities.value, (activity) => activity)) {
     const brand = activity.store_brand;
     const key = isMeetingStoreBrand(brand) ? brand : 'other';
     const brandPrefix = `[${key}] `;
