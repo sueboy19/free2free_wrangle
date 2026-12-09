@@ -4,34 +4,19 @@ import { readJsonBody } from '../lib/json';
 import { activePromotionSql, promotionWindowSql, syncCoffeePromotions } from '../lib/promotions';
 import { adminAuthMiddleware } from '../middleware/auth';
 import type { Location, MeetingStoreCatalogEntry } from '../types';
-import { districtsForCity, normalizeRegionName, taiwanCities, taiwanDistricts } from '../../shared/taiwanRegions';
+import { districtsForCity, locationRegion, normalizeRegionName, splitLocationAddress, taiwanCities, taiwanDistricts } from '../../shared/taiwanRegions';
 import { isMeetingStoreBrand } from '../../shared/meetingStoreBrands';
 
 const router = new Hono<{ Bindings: Env }>();
+const districtNames = [...new Set(Object.values(taiwanDistricts).flat())];
 const ACTIVITIES_WITH_DETAILS = `SELECT a.*, l.name AS location_name, l.address AS location_address,
   l.latitude AS location_latitude, l.longitude AS location_longitude, u.name AS creator_name
   FROM activities a
   LEFT JOIN locations l ON a.location_id = l.id
   LEFT JOIN users u ON a.created_by = u.id`;
 
-const districtNames = [...new Set(Object.values(taiwanDistricts).flat())];
-
-function splitLocationAddress(address: string) {
-  const compact = address.normalize('NFKC').replace(/\s+/gu, '');
-  const postalCode = compact.match(/^\d{3}(?:\d{2,3})?/u)?.[0] ?? '';
-  const localAddress = compact.slice(postalCode.length);
-  const normalized = normalizeRegionName(localAddress);
-  const city = taiwanCities.find((name) => normalized.startsWith(name)) ?? null;
-  return { postalCode, city, remainder: localAddress.slice(city?.length ?? 0) };
-}
-
 function withLocationRegion(location: Location) {
-  const { city, remainder } = splitLocationAddress(location.address);
-  const normalized = normalizeRegionName(remainder);
-  const district = city
-    ? districtsForCity(city).find((name) => normalized.startsWith(name)) ?? null
-    : null;
-  return { ...location, city, district };
+  return { ...location, ...locationRegion(location.address) };
 }
 
 function addressWithRegion(address: string, city: string, district: string) {
