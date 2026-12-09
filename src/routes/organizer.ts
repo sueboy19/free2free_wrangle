@@ -98,9 +98,12 @@ router.put('/matches/:id/status', authMiddleware, async (c) => {
   // Verify user is the organizer
   await verifyOrganizer(c.env.DB, id, (user as any).id);
 
-  await c.env.DB.prepare('UPDATE matches SET status = ? WHERE id = ?').bind(status, id).run();
-
-  const match = await c.env.DB.prepare('SELECT * FROM matches WHERE id = ?').bind(id).first();
+  const match = await c.env.DB.prepare(
+    `UPDATE matches SET status = ?
+     WHERE id = ? AND (status = 'open' OR status = ?)
+     RETURNING *`,
+  ).bind(status, id, status).first();
+  if (!match) throw Errors.conflict('揪團已完成或已取消，請重新整理');
 
   return c.json({ data: match });
 });
@@ -195,10 +198,12 @@ router.delete('/matches/:id', authMiddleware, async (c) => {
   // Verify user is the organizer
   await verifyOrganizer(c.env.DB, id, (user as any).id);
 
-  // Delete match and cascade delete participants/reviews
-  await c.env.DB.prepare('DELETE FROM reviews WHERE match_id = ?').bind(id).run();
-  await c.env.DB.prepare('DELETE FROM match_participants WHERE match_id = ?').bind(id).run();
-  const result = await c.env.DB.prepare('DELETE FROM matches WHERE id = ?').bind(id).run();
+  const [, , , result] = await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM review_likes WHERE review_id IN (SELECT id FROM reviews WHERE match_id = ?)').bind(id),
+    c.env.DB.prepare('DELETE FROM reviews WHERE match_id = ?').bind(id),
+    c.env.DB.prepare('DELETE FROM match_participants WHERE match_id = ?').bind(id),
+    c.env.DB.prepare('DELETE FROM matches WHERE id = ?').bind(id),
+  ]);
 
   return c.json({ success: (result.meta.changes || 0) > 0 });
 });

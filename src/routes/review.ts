@@ -1,12 +1,13 @@
 import { Hono } from 'hono';
 import { Errors } from '../lib/errors';
 import { readJsonBody } from '../lib/json';
+import { reviewPartnersSql } from '../lib/matchReviews';
 import { authMiddleware } from '../middleware/auth';
 
 const router = new Hono<{ Bindings: Env }>();
 
 router.post('/reviews', authMiddleware, async (c) => {
-  const user = c.get('user' as never);
+  const { id: reviewerId } = c.get('user' as never) as { id: number };
   const body = await readJsonBody(c.req);
   const { match_id, reviewee_id, score, comment } = body;
 
@@ -14,72 +15,45 @@ router.post('/reviews', authMiddleware, async (c) => {
     throw Errors.validation('Missing required fields');
   }
 
-  if (score < 1 || score > 5) {
+  if (!Number.isSafeInteger(match_id) || match_id < 1 ||
+      !Number.isSafeInteger(reviewee_id) || reviewee_id < 1) {
+    throw Errors.validation('揪團或評價對象無效');
+  }
+  if (!Number.isInteger(score) || score < 1 || score > 5) {
     throw Errors.validation('Score must be between 1 and 5');
   }
-
-  // Verify match exists
-  const match = await c.env.DB.prepare('SELECT * FROM matches WHERE id = ?').bind(match_id).first();
-
-  if (!match) {
-    throw Errors.notFound('Match', '配對不存在');
-  }
-
-  // Verify match is completed (can only review completed matches)
-  if ((match as any).status !== 'completed') {
-    throw Errors.conflict('只能評分已完成的配對');
-  }
-
-  // Verify reviewer participated in the match
-  const reviewerParticipation = await c.env.DB.prepare(
-    'SELECT * FROM match_participants WHERE match_id = ? AND user_id = ?'
-  )
-    .bind(match_id, (user as any).id)
-    .first();
-
-  if (!reviewerParticipation) {
-    throw Errors.forbidden('您未參與此配對，無法評分');
-  }
-
-  // Verify reviewee is also a participant (can only review someone you participated with)
-  const revieweeParticipation = await c.env.DB.prepare(
-    'SELECT * FROM match_participants WHERE match_id = ? AND user_id = ?'
-  )
-    .bind(match_id, reviewee_id)
-    .first();
-
-  if (!revieweeParticipation) {
-    throw Errors.validation('被評分者未參與此配對');
-  }
-
-  // Cannot review yourself
-  if (reviewee_id === (user as any).id) {
+  if (reviewee_id === reviewerId) {
     throw Errors.validation('不能評分自己');
   }
-
-  // Check if already reviewed this user for this match
-  const existingReview = await c.env.DB.prepare(
-    'SELECT * FROM reviews WHERE match_id = ? AND reviewer_id = ? AND reviewee_id = ?'
-  )
-    .bind(match_id, (user as any).id, reviewee_id)
-    .first();
-
-  if (existingReview) {
-    throw Errors.conflict('您已經評分過此用戶');
+  if (comment != null && (typeof comment !== 'string' || comment.trim().length > 500)) {
+    throw Errors.validation('留言最多 500 字');
   }
 
-  const result = await c.env.DB.prepare(
+  // Keep eligibility and the duplicate check in the same D1 write.
+  const review = await c.env.DB.prepare(
     `INSERT INTO reviews (match_id, reviewer_id, reviewee_id, score, comment, created_at)
-       VALUES (?, ?, ?, ?, ?, datetime('now'))`
-  )
-    .bind(match_id, (user as any).id, reviewee_id, score, comment || null)
-    .run();
+     SELECT m.id, ?1, ?2, ?3, ?4, datetime('now') FROM matches m
+     WHERE m.id = ?5 AND ?2 IN (${reviewPartnersSql('?1')})
+       AND NOT EXISTS (
+         SELECT 1 FROM reviews WHERE match_id = m.id AND reviewer_id = ?1 AND reviewee_id = ?2
+       )
+     RETURNING *`
+  ).bind(reviewerId, reviewee_id, score, comment?.trim() || null, match_id).first();
+  if (review) return c.json({ data: review });
 
-  const review = await c.env.DB.prepare('SELECT * FROM reviews WHERE id = ?')
-    .bind(result.meta.last_row_id)
-    .first();
+  const state = await c.env.DB.prepare(
+    `SELECT m.status, ?2 IN (${reviewPartnersSql('?1')}) AS can_review,
+       m.organizer_id = ?1 OR EXISTS (
+         SELECT 1 FROM match_participants WHERE match_id = m.id AND user_id = ?1 AND status = 'approved'
+       ) AS eligible_viewer
+     FROM matches m WHERE m.id = ?3`
+  ).bind(reviewerId, reviewee_id, match_id).first<{ status: string; can_review: number; eligible_viewer: number }>();
 
-  return c.json({ data: review });
+  if (!state) throw Errors.notFound('Match', '配對不存在');
+  if (state.status !== 'completed') throw Errors.conflict('只能評分已完成的配對');
+  if (!state.eligible_viewer) throw Errors.forbidden('您未參與此配對，無法評分');
+  if (!state.can_review) throw Errors.validation('只能在主揪與已核准的參加者之間互評');
+  throw Errors.conflict('您已經評分過此用戶');
 });
 
 router.get('/reviews', async (c) => {

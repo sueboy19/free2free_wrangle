@@ -20,6 +20,100 @@ test('登入頁不提供 Instagram 登入', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Instagram/i })).toHaveCount(0);
 });
 
+test('主揪完成揪團後，雙方能互評並在重新整理後看到結果', async ({ page }) => {
+  const path = '/matches/954';
+  let status = 'open';
+  let viewer = 1;
+  let failFirst = true;
+  const reviews = new Map<number, { score: number; comment: string | null }>();
+  await page.addInitScript(() => {
+    const id = Number(sessionStorage.getItem('review-viewer') || 1);
+    localStorage.setItem('auth_token', `review-test-${id}`);
+    localStorage.setItem('user', JSON.stringify({ id, name: id === 1 ? '測試主揪' : '測試參加者' }));
+  });
+  const match = () => ({
+    id: 954, status, organizer_id: 1, organizer_name: '測試主揪',
+    match_time: '2020-05-08T04:20:00.000Z', participation_status: viewer === 2 ? 'approved' : null,
+    activity: { title: '互評測試', target_count: 2 },
+  });
+  await page.route((url) => url.pathname.endsWith(path), (route) => {
+    if (route.request().isNavigationRequest()) return route.continue();
+    expect(route.request().headers().authorization).toBe(`Bearer review-test-${viewer}`);
+    const partner = viewer === 1 ? 2 : 1;
+    return route.fulfill({ json: { data: { ...match(), review_partners: status === 'completed' ? [{
+      id: partner, name: partner === 1 ? '測試主揪' : '測試參加者',
+      sent: reviews.get(viewer) ?? null, received: reviews.get(partner) ?? null,
+    }] : [] } } });
+  });
+  await page.route('**' + path + '/participants', (route) => route.fulfill({ json: { data: [
+    { id: 3, user_id: 2, status: 'approved', user: { name: '測試參加者' } },
+  ] } }));
+  await page.route('**' + path + '/status', (route) => {
+    expect(route.request().method()).toBe('PUT');
+    expect(route.request().postDataJSON()).toEqual({ status: 'completed' });
+    status = 'completed';
+    return route.fulfill({ json: { data: { id: 954, status } } });
+  });
+  await page.route('**/user/matches?*', (route) => route.fulfill({ json: { data: [
+    { ...match(), pending_review_count: reviews.has(viewer) ? 0 : 1 },
+  ] } }));
+  await page.route('**/reviews', (route) => {
+    expect(route.request().method()).toBe('POST');
+    const { match_id, reviewee_id, score, comment } = route.request().postDataJSON();
+    expect(match_id).toBe(954);
+    expect(reviewee_id).toBe(viewer === 1 ? 2 : 1);
+    if (failFirst) {
+      failFirst = false;
+      return route.fulfill({ status: 500, json: { error: '評價暫時無法送出' } });
+    }
+    const review = { score, comment: comment || null };
+    reviews.set(viewer, review);
+    return route.fulfill({ json: { data: review } });
+  });
+
+  await page.goto(path);
+  const section = page.getByRole('region', { name: '揪團互評' });
+  await expect(section).toHaveCount(0);
+  await page.getByRole('button', { name: '完成揪團', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '完成揪團？' });
+  await dialog.getByRole('button', { name: '保留揪團' }).click();
+  expect(status).toBe('open');
+  await page.getByRole('button', { name: '完成揪團', exact: true }).click();
+  await dialog.getByRole('button', { name: '確認完成揪團' }).click();
+  await expect(section).toBeFocused();
+  const send = section.getByRole('button', { name: '送出評價' });
+  await expect(send).toBeDisabled();
+  await section.getByRole('radio', { name: '5 星', exact: true }).press('Space');
+  await section.getByLabel('留言（選填）').fill('很準時');
+  await send.click();
+  await expect(section.getByRole('alert')).toHaveText('評價暫時無法送出');
+  await expect(section.getByLabel('留言（選填）')).toHaveValue('很準時');
+  await send.click();
+  await expect(section.getByText('我給的評價')).toBeVisible();
+  await page.reload();
+  await expect(section.getByText('很準時')).toBeVisible();
+  await expect(send).toHaveCount(0);
+
+  viewer = 2;
+  await page.evaluate(() => sessionStorage.setItem('review-viewer', '2'));
+  await page.goto('/my-matches');
+  await page.getByRole('tab', { name: /歷史配對/ }).click();
+  await page.getByRole('link', { name: '去評價 (1)' }).click();
+  await expect(page).toHaveURL(/\/matches\/954#match-reviews$/);
+  await expect(section).toBeFocused();
+  await expect(section.getByText('很準時')).toBeVisible();
+  await expect(page.getByRole('button', { name: '完成揪團', exact: true })).toHaveCount(0);
+  await section.getByRole('radio', { name: '4 星', exact: true }).press('Space');
+  await send.click();
+  await expect(section.getByText('4 / 5 星')).toBeVisible();
+
+  viewer = 1;
+  await page.evaluate(() => sessionStorage.setItem('review-viewer', '1'));
+  await page.reload();
+  await expect(section.getByText('4 / 5 星')).toBeVisible();
+  await expect(section.getByText('5 / 5 星')).toBeVisible();
+});
+
 test('管理後台可逐筆新增已核對的便利商店和飲料店門市', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('auth_token', 'test-admin-token');

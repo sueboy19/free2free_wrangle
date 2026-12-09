@@ -234,6 +234,10 @@ export class ApiService {
     return apiClient.post<{ data: { status: string } }>(`/matches/${id}/join`);
   }
 
+  static async completeMatch(id: number) {
+    return apiClient.put(`/matches/${id}/status`, { status: 'completed' });
+  }
+
   static async getMyMatches() {
     return apiClient.get('/user/matches', { params: { status: 'all' } });
   }
@@ -260,8 +264,10 @@ export class ApiService {
   }
 
   // 評分功能
-  static async createReview(matchId: number, reviewData: any) {
-    return apiClient.post('/reviews', { ...reviewData, match_id: matchId });
+  static async createReview(matchId: number, reviewData: { reviewee_id: number; score: number; comment: string }) {
+    return apiClient.post<{ data: { score: number; comment: string | null } }>('/reviews', {
+      ...reviewData, match_id: matchId,
+    });
   }
 
   static async likeReview(reviewId: number) {

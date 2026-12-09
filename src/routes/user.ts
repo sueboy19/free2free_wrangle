@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth';
 import { Errors } from '../lib/errors';
+import { getReviewPartners, reviewPartnersSql } from '../lib/matchReviews';
 import { nextDay, taipeiDayStart } from '../lib/dates';
 import { activePromotionSql, CURRENT_UTC, matchActivityField } from '../lib/promotions';
 import { normalizeRegionName, districtsForCity } from '../../shared/taiwanRegions';
@@ -252,22 +253,30 @@ router.get('/user/matches', authMiddleware, async (c) => {
        l.latitude as location_latitude,
        l.longitude as location_longitude,
        u.name as organizer_name,
-       mp.status as participation_status
+       mp.status as participation_status,
+       (
+         SELECT COUNT(*) FROM (${reviewPartnersSql('?1')}) AS partners
+         WHERE NOT EXISTS (
+           SELECT 1 FROM reviews r
+           WHERE r.match_id = m.id AND r.reviewer_id = ?1 AND r.reviewee_id = partners.user_id
+         )
+       ) AS pending_review_count
       FROM matches m
-      LEFT JOIN match_participants mp ON m.id = mp.match_id AND mp.user_id = ?
+      LEFT JOIN match_participants mp ON m.id = mp.match_id AND mp.user_id = ?1
       LEFT JOIN activities a ON m.activity_id = a.id
       LEFT JOIN locations l ON a.location_id = l.id
       LEFT JOIN users u ON m.organizer_id = u.id
-      WHERE (mp.user_id IS NOT NULL OR (? = 1 AND m.organizer_id = ?))
-        AND (? = 1 OR m.status = ?)
+      WHERE (mp.user_id IS NOT NULL OR (?2 = 1 AND m.organizer_id = ?1))
+        AND (?2 = 1 OR m.status = ?3)
       ORDER BY m.match_time DESC`
   )
-    .bind(user.id, Number(includeHosted), user.id, Number(includeHosted), status)
+    .bind(user.id, Number(includeHosted), status)
     .all();
 
   // Flatten result to include nested activity object
   const flattenedMatches = (result.results || []).map((match: any) => ({
     participation_status: match.participation_status,
+    pending_review_count: match.pending_review_count,
     id: match.id,
     activity_id: match.activity_id,
     organizer_id: match.organizer_id,
@@ -350,8 +359,12 @@ router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
 
   // Flatten result to include nested activity object
   const canSeeMeeting = user?.id === result.organizer_id || result.participation_status === 'approved';
+  const reviewPartners = user && canSeeMeeting && result.status === 'completed'
+    ? await getReviewPartners(c.env.DB, id, user.id)
+    : [];
   const flattenedMatch = {
     participation_status: result.participation_status,
+    review_partners: reviewPartners,
     meeting_name: canSeeMeeting ? result.meeting_name : null,
     meeting_address: canSeeMeeting ? result.meeting_address : null,
     meeting_city: result.meeting_city,

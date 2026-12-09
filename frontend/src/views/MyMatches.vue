@@ -286,10 +286,11 @@
 
               <div class="flex space-x-2">
                 <router-link
-                  :to="`/matches/${match.id}`"
-                  class="flex-1 btn-secondary text-center text-sm"
+                  :to="{ name: 'MatchDetails', params: { id: match.id }, hash: match.pending_review_count ? '#match-reviews' : '' }"
+                  :class="match.pending_review_count ? 'btn-primary' : 'btn-secondary'"
+                  class="flex-1 text-center text-sm"
                 >
-                  查看詳情
+                  {{ match.pending_review_count ? `去評價 (${match.pending_review_count})` : '查看詳情' }}
                 </router-link>
               </div>
             </div>

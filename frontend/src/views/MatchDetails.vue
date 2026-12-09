@@ -123,11 +123,29 @@
           </div>
         </div>
 
+        <section v-if="reviewPartners.length" id="match-reviews" ref="reviewSection" class="card scroll-mt-6"
+          aria-labelledby="match-reviews-title" tabindex="-1">
+          <h2 id="match-reviews-title" class="text-xl font-bold text-gray-900">揪團互評</h2>
+          <div class="mt-4 space-y-3">
+            <MatchReviewForm
+              v-for="partner in reviewPartners"
+              :key="`${match.id}-${authStore.user?.id}-${partner.id}`"
+              :match-id="match.id"
+              :partner="partner"
+              @refresh="refreshReviews"
+            />
+          </div>
+        </section>
+
         <!-- 參與者列表 (如果是開局者或參與者) -->
         <div v-if="isOrganizer" class="card">
-          <h2 class="text-xl font-bold text-gray-900 mb-4">
-            {{ isOrganizer ? '參與者管理' : '已申請的參與者' }}
-          </h2>
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 class="text-xl font-bold text-gray-900">參與者管理</h2>
+            <button v-if="match.status === 'open'" type="button" class="btn-primary disabled:opacity-50"
+              :disabled="!canComplete" @click="completeDialog?.showModal()">
+              {{ isCompleting ? '處理中…' : '完成揪團' }}
+            </button>
+          </div>
           <div v-if="participants.length === 0" class="text-center py-12">
             <div
               class="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4"
@@ -184,7 +202,7 @@
                 <button
                   v-if="match.status === 'open' && participant.status === 'pending'"
                   @click="reviewParticipant(participant.id, 'approved')"
-                  :disabled="reviewingParticipants.has(participant.id)"
+                  :disabled="isCompleting || reviewingParticipants.has(participant.id)"
                   class="px-4 py-2 bg-green-500 hover:bg-green-600 text-white text-sm font-semibold rounded-xl transition-colors disabled:opacity-50"
                 >
                   通過
@@ -192,81 +210,13 @@
                 <button
                   v-if="match.status === 'open' && participant.status === 'pending'"
                   @click="reviewParticipant(participant.id, 'rejected')"
-                  :disabled="reviewingParticipants.has(participant.id)"
+                  :disabled="isCompleting || reviewingParticipants.has(participant.id)"
                   class="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 text-sm font-semibold rounded-xl transition-colors disabled:opacity-50"
                 >
                   拒絕
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-
-        <!-- 評分功能 (已完成配對) -->
-        <div v-if="match.status === 'completed' && match.participation_status === 'approved'" class="card">
-          <h2 class="text-xl font-bold text-gray-900 mb-4">配對評分</h2>
-          <div v-if="!hasReviewed" class="space-y-4">
-            <p class="text-gray-500 mb-4">請為這次配對體驗評分</p>
-            <form @submit.prevent="submitReview">
-              <div class="mb-6">
-                <label class="label">評分 (1-5星)</label>
-                <div class="flex space-x-2">
-                  <button
-                    v-for="rating in 5"
-                    :key="rating"
-                    type="button"
-                    @click="reviewForm.score = rating"
-                    class="p-2 rounded-xl transition-all duration-200 hover:scale-110"
-                    :class="[
-                      rating <= reviewForm.score
-                        ? 'text-yellow-400'
-                        : 'text-gray-200 hover:text-gray-300',
-                    ]"
-                  >
-                    <svg class="w-8 h-8" fill="currentColor" viewBox="0 0 20 20">
-                      <path
-                        d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"
-                      />
-                    </svg>
-                  </button>
-                </div>
-              </div>
-
-              <div class="mb-6">
-                <label class="label">評論</label>
-                <textarea
-                  v-model="reviewForm.comment"
-                  class="input"
-                  rows="4"
-                  placeholder="分享您的配對體驗..."
-                ></textarea>
-              </div>
-
-              <button type="submit" :disabled="isSubmitting" class="btn-primary">
-                {{ isSubmitting ? '提交中...' : '提交評分' }}
-              </button>
-            </form>
-          </div>
-
-          <div v-else class="text-center py-8">
-            <div
-              class="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4"
-            >
-              <svg
-                class="w-8 h-8 text-green-500"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M5 13l4 4L19 7"
-                />
-              </svg>
-            </div>
-            <p class="text-gray-500">您已經為這次配對評過分了</p>
           </div>
         </div>
 
@@ -299,13 +249,24 @@
         <router-link to="/matches" class="btn-secondary">返回配對列表</router-link>
       </div>
     </main>
+    <dialog ref="completeDialog" aria-labelledby="match-status-title" aria-describedby="match-status-description"
+      class="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl bg-white p-6 text-gray-900 shadow-xl backdrop:bg-slate-950/50">
+      <h2 id="match-status-title" class="text-xl font-bold">完成揪團？</h2>
+      <p id="match-status-description" class="mt-3 text-sm leading-relaxed text-gray-600">
+        請在見面結束後確認。完成後會停止接受報名，主揪與已核准的參加者就能互評。
+      </p>
+      <form method="dialog" class="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+        <button type="submit" class="btn-secondary" autofocus>保留揪團</button>
+        <button type="button" class="btn-primary" @click="completeMatch">確認完成揪團</button>
+      </form>
+    </dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { participationLabel } from '@/lib/participation';
-import { formatMeetingRegion } from '@/lib/matches';
+import { formatMeetingRegion, type ReviewPartner } from '@/lib/matches';
 import { useRoute } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import ApiService, { ApiError } from '@/services/api';
@@ -313,6 +274,7 @@ import { useToast } from 'vue-toastification';
 import { format } from 'date-fns';
 import { zhTW } from 'date-fns/locale';
 import Navigation from '@/components/Navigation.vue';
+import MatchReviewForm from '@/components/MatchReviewForm.vue';
 
 const route = useRoute();
 const authStore = useAuthStore();
@@ -324,15 +286,11 @@ const isLoading = ref(false);
 const loadError = ref('');
 let currentLoad = 0;
 const isJoining = ref(false);
-const isSubmitting = ref(false);
 const reviewingParticipants = ref(new Set<number>());
-const hasReviewed = ref(false);
-
-const reviewForm = ref({
-  score: 0,
-  comment: '',
-  reviewee_id: 0,
-});
+const isCompleting = ref(false);
+const completeDialog = ref<HTMLDialogElement | null>(null);
+const reviewSection = ref<HTMLElement | null>(null);
+const reviewPartners = computed<ReviewPartner[]>(() => match.value?.review_partners ?? []);
 
 // 計算是否為開局者
 const isOrganizer = computed(() => {
@@ -342,6 +300,9 @@ const isOrganizer = computed(() => {
 const canJoin = computed(() => !!match.value && !isOrganizer.value &&
   match.value.status === 'open' && !match.value.participation_status &&
   Date.parse(match.value.match_time) > Date.now());
+
+const canComplete = computed(() => isOrganizer.value && match.value?.status === 'open' &&
+  !isCompleting.value && reviewingParticipants.value.size === 0);
 
 const applicationLabel = computed(() =>
   participationLabel(match.value?.participation_status, match.value?.status)
@@ -362,14 +323,16 @@ const handleImageError = (event: Event) => {
 };
 
 // 載入配對詳情
-const loadMatchDetails = async () => {
+async function loadMatchDetails(inBackground = false, focusReviews = false) {
   const matchId = Number(route.params.id);
   if (!route.params.id) return;
   const request = ++currentLoad;
-  isLoading.value = true;
-  loadError.value = '';
-  match.value = null;
-  participants.value = [];
+  if (!inBackground) {
+    isLoading.value = true;
+    loadError.value = '';
+    match.value = null;
+    participants.value = [];
+  }
 
   try {
     if (!Number.isSafeInteger(matchId) || matchId < 1) throw new Error('無效的配對 ID');
@@ -384,12 +347,22 @@ const loadMatchDetails = async () => {
     }
   } catch (error) {
     if (request !== currentLoad) return;
+    if (inBackground) {
+      if (focusReviews) toast.error('暫時無法載入互評，請重新整理');
+      return;
+    }
     loadError.value = error instanceof Error ? error.message : '載入配對詳情失敗';
     if (match.value) toast.error(loadError.value);
   } finally {
-    if (request === currentLoad) isLoading.value = false;
+    if (request === currentLoad) {
+      isLoading.value = false;
+      if (focusReviews) {
+        await nextTick();
+        if (request === currentLoad) reviewSection.value?.focus();
+      }
+    }
   }
-};
+}
 
 const joinMatch = async () => {
   if (isJoining.value) return;
@@ -412,7 +385,7 @@ const joinMatch = async () => {
 };
 
 const reviewParticipant = async (participantId: number, status: 'approved' | 'rejected') => {
-  if (reviewingParticipants.value.has(participantId)) return;
+  if (isCompleting.value || reviewingParticipants.value.has(participantId)) return;
   reviewingParticipants.value.add(participantId);
 
   try {
@@ -431,34 +404,52 @@ const reviewParticipant = async (participantId: number, status: 'approved' | 're
   }
 };
 
-// 提交評分
-const submitReview = async () => {
+async function completeMatch() {
+  if (!completeDialog.value?.open) return;
+  completeDialog.value.close();
+  if (!canComplete.value) return;
+  const matchId = match.value.id;
+  isCompleting.value = true;
+  currentLoad++;
   try {
-    isSubmitting.value = true;
-
-    if (reviewForm.value.score === 0) {
-      toast.error('請選擇評分');
-      return;
+    await ApiService.completeMatch(matchId);
+    if (match.value?.id === matchId) {
+      match.value.status = 'completed';
+      await loadMatchDetails(true, true);
     }
-
-    const matchId = parseInt(route.params.id as string);
-    const revieweeId = match.value.organizer_id;
-
-    await ApiService.createReview(matchId, {
-      reviewee_id: revieweeId,
-      score: reviewForm.value.score,
-      comment: reviewForm.value.comment,
-    });
-
-    toast.success('評分提交成功！');
-    hasReviewed.value = true;
+    toast.success('揪團已完成');
   } catch (error) {
-    console.error('提交評分失敗:', error);
-    toast.error('提交評分失敗');
+    if (error instanceof ApiError && error.status === 409 && match.value?.id === matchId) {
+      await loadMatchDetails(true);
+    }
+    toast.error(error instanceof Error ? error.message : '無法完成揪團，請重試');
   } finally {
-    isSubmitting.value = false;
+    isCompleting.value = false;
   }
-};
+}
 
-watch(() => route.params.id, loadMatchDetails, { immediate: true });
+async function refreshReviews() {
+  await loadMatchDetails(true);
+}
+
+function refreshOnReturn() {
+  if (document.visibilityState !== 'visible' || isLoading.value || isCompleting.value ||
+      isJoining.value || reviewingParticipants.value.size) return;
+  if (isOrganizer.value || match.value?.participation_status === 'approved') void refreshReviews();
+}
+
+watch(() => [route.params.id, authStore.user?.id], () => {
+  if (completeDialog.value?.open) completeDialog.value.close();
+  void loadMatchDetails(false, route.hash === '#match-reviews');
+}, { immediate: true });
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', refreshOnReturn);
+  window.addEventListener('focus', refreshOnReturn);
+});
+onUnmounted(() => {
+  currentLoad++;
+  document.removeEventListener('visibilitychange', refreshOnReturn);
+  window.removeEventListener('focus', refreshOnReturn);
+});
 </script>

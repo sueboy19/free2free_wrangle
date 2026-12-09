@@ -24,6 +24,13 @@ async function applySql(sql: string) {
   await env.DB.batch(statements.map((statement) => env.DB.prepare(statement)));
 }
 
+async function addApplicant(id: number) {
+  const user = await env.DB.prepare(
+    "INSERT INTO users (id, social_id, social_provider, name, email) VALUES (?, ?, 'facebook', ?, ?) RETURNING *",
+  ).bind(id, 'applicant-' + id, '測試參加者 ' + id, `test-${id}@example.test`).first<User>();
+  return new JWTManager(secret).generateAccessToken(user!);
+}
+
 function request(path: string, token?: string, method = 'GET', body?: object) {
   const headers = new Headers();
   if (token) headers.set('Authorization', 'Bearer ' + token);
@@ -66,6 +73,72 @@ describe('Coffee match workflow', () => {
     const [host, guest] = (await env.DB.prepare('SELECT * FROM users ORDER BY id').all<User>()).results;
     organizer = await jwt.generateAccessToken(host);
     applicant = await jwt.generateAccessToken(guest);
+  });
+
+  it('lets the host and each approved guest review each other once after completion', async () => {
+    const otherGuest = await addApplicant(61);
+    const pending = await addApplicant(62);
+    const rejected = await addApplicant(63);
+    const withdrawn = await addApplicant(64);
+    const outsider = await addApplicant(65);
+    const match = await env.DB.prepare(
+      "INSERT INTO matches (activity_id, organizer_id, match_time) VALUES (1, 1, '2020-01-01T12:00:00.000Z') RETURNING id",
+    ).first<{ id: number }>();
+    const id = match!.id;
+    await env.DB.prepare(
+      `INSERT INTO match_participants (match_id, user_id, status, joined_at)
+       VALUES (?1, 2, 'approved', datetime('now')), (?1, 61, 'approved', datetime('now')),
+              (?1, 62, 'pending', datetime('now')), (?1, 63, 'rejected', datetime('now')),
+              (?1, 64, 'withdrawn', datetime('now'))`,
+    ).bind(id).run();
+    const detail = async (token?: string) => (await request(`/matches/${id}`, token)).json();
+    const changeStatus = (token: string, status: string) => request(`/matches/${id}/status`, token, 'PUT', { status });
+    const submit = (token: string | undefined, target: number, score: number | string = 5, comment?: unknown) =>
+      request('/reviews', token, 'POST', { match_id: id, reviewee_id: target, score, comment });
+    const history = async (token: string, count: number) => {
+      expect(await (await request('/user/matches?status=all', token)).json()).toMatchObject({ data: expect.arrayContaining([
+        expect.objectContaining({ id, pending_review_count: count }),
+      ]) });
+    };
+
+    expect(await detail(organizer)).toMatchObject({ data: { review_partners: [] } });
+    expect((await submit(applicant, 1)).status).toBe(409);
+    expect((await changeStatus(applicant, 'completed')).status).toBe(403);
+    expect((await changeStatus(organizer, 'completed')).status).toBe(200);
+    expect((await changeStatus(organizer, 'open')).status).toBe(409);
+    expect((await changeStatus(organizer, 'completed')).status).toBe(200);
+    await history(organizer, 2);
+    await history(applicant, 1);
+    await history(pending, 0);
+
+    for (const token of [pending, rejected, withdrawn, outsider]) {
+      expect(await detail(token)).toMatchObject({ data: { review_partners: [] } });
+      expect((await submit(token, 1)).status).toBe(403);
+    }
+    for (const target of [1, 62, 63, 64, 65]) expect((await submit(organizer, target)).status).toBe(400);
+    expect((await submit(undefined, 1)).status).toBe(401);
+    expect((await submit(applicant, 61)).status).toBe(400);
+    expect((await submit(applicant, 1, 3.5)).status).toBe(400);
+    expect((await submit(applicant, 1, '5')).status).toBe(400);
+    expect((await submit(applicant, 1, 5, '字'.repeat(501))).status).toBe(400);
+    expect((await submit(applicant, 1, 5, { text: '留言' })).status).toBe(400);
+
+    const hostReviews = await Promise.all([submit(organizer, 2), submit(organizer, 2)]);
+    expect(hostReviews.map((response) => response.status).sort()).toEqual([200, 409]);
+    expect(await detail(applicant)).toMatchObject({ data: { review_partners: [
+      { id: 1, sent: null, received: { score: 5, comment: null } },
+    ] } });
+    expect((await submit(applicant, 1, 4, '  很準時  ')).status).toBe(200);
+    expect((await submit(otherGuest, 1, 3)).status).toBe(200);
+    expect(await detail(organizer)).toMatchObject({ data: { review_partners: expect.arrayContaining([
+      { id: 2, name: '申請者', sent: { score: 5, comment: null }, received: { score: 4, comment: '很準時' } },
+      { id: 61, name: '測試參加者 61', sent: null, received: { score: 3, comment: null } },
+    ]) } });
+    expect(await detail()).toMatchObject({ data: { review_partners: [] } });
+    await history(applicant, 0);
+    await history(organizer, 1);
+    expect((await submit(organizer, 61, 4)).status).toBe(200);
+    await history(organizer, 0);
   });
 
   it('normalizes legacy Taipei and UTC timestamps and preserves approved duplicate applications', async () => {

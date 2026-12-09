@@ -5,6 +5,7 @@ export interface Match {
   match_time: string;
   status: string;
   participation_status?: string | null;
+  pending_review_count?: number;
   meeting_city?: string | null;
   meeting_district?: string | null;
   activity?: {
@@ -26,6 +27,18 @@ export interface Match {
     id: number;
     name: string;
   };
+}
+
+export interface MatchReview {
+  score: number;
+  comment: string | null;
+}
+
+export interface ReviewPartner {
+  id: number;
+  name: string;
+  sent: MatchReview | null;
+  received: MatchReview | null;
 }
 
 export interface MatchQuery {
