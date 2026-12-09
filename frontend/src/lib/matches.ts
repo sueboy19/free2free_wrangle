@@ -4,6 +4,7 @@ export interface Match {
   organizer_id: number;
   match_time: string;
   status: string;
+  is_full?: boolean;
   participation_status?: string | null;
   pending_review_count?: number;
   meeting_city?: string | null;

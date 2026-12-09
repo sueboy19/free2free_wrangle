@@ -119,7 +119,7 @@ describe('E2E 測試 3：審核驗證測試', () => {
     );
 
     expect(reviewResult.ok).toBe(false);
-    expect(reviewResult.error).toContain('配對已關閉或已完成，無法審核');
+    expect(reviewResult.error).toContain('配對已關閉或已完成，無法變更報名狀態');
 
     await setupTestData.cleanMatchData(matchId);
   });
@@ -147,7 +147,7 @@ describe('E2E 測試 3：審核驗證測試', () => {
     );
 
     expect(reviewResult.ok).toBe(false);
-    expect(reviewResult.error).toContain('配對已關閉或已完成，無法審核');
+    expect(reviewResult.error).toContain('配對已關閉或已完成，無法變更報名狀態');
 
     await setupTestData.cleanMatchData(matchId);
   });

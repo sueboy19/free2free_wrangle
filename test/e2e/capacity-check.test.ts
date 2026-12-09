@@ -3,7 +3,7 @@
  *
  * 目的：驗證容量檢查邏輯
  *
- * 重要發現：實際代碼中並沒有實現容量檢查
+ * 此組使用一般活動；買一送一的核准上限由整合測試驗證。
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -15,7 +15,7 @@ let participant2Token: string;
 let participant3Token: string;
 let matchId: number;
 
-describe('E2E 測試 2：配對容量驗證測試（當前行為）', () => {
+describe('E2E 測試 2：一般活動的報名驗證', () => {
   beforeAll(async () => {
     // 1. Mock 登入開局者
     const organizerLogin = await mockLogin(TEST_USERS.organizer);
@@ -41,7 +41,7 @@ describe('E2E 測試 2：配對容量驗證測試（當前行為）', () => {
     matchId = match.id;
   });
 
-  it('當前行為：參與配對沒有容量限制', async () => {
+  it('一般活動可同時保留多筆待審核報名', async () => {
     // 用戶 1 參與配對
     const user1Result = await joinMatch(participant1Token, matchId);
     expect(user1Result.ok).toBe(true);
@@ -54,7 +54,7 @@ describe('E2E 測試 2：配對容量驗證測試（當前行為）', () => {
     expect(user2Result.data).toBeDefined();
     expect(user2Result.data.status).toBe('pending');
 
-    // 用戶 3 參與配對 → 當前應該成功（沒有容量限制）
+    // 用戶 3 仍可送出報名
     const user3Result = await joinMatch(participant3Token, matchId);
     expect(user3Result.ok).toBe(true);
     expect(user3Result.data).toBeDefined();

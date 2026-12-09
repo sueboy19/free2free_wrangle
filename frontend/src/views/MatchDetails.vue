@@ -23,7 +23,7 @@
               :class="[
                 'badge',
                 match.status === 'open'
-                  ? 'badge-success'
+                  ? (match.is_full ? 'badge-warning' : 'badge-success')
                   : match.status === 'completed'
                     ? 'badge-primary'
                     : 'badge-danger',
@@ -31,7 +31,7 @@
             >
               {{
                 match.status === 'open'
-                  ? '進行中'
+                  ? (match.is_full ? '已額滿' : '進行中')
                   : match.status === 'completed'
                     ? '已完成'
                     : '已取消'
@@ -95,7 +95,8 @@
               </div>
               <div>
                 <p class="font-semibold text-gray-900">{{ formatDate(match.match_time) }}</p>
-                <p class="text-gray-500">目標人數: {{ match.activity?.target_count }} 人</p>
+                <p v-if="match.is_buy_one_get_one" class="text-gray-600">名額：主揪加 1 位參加者</p>
+                <p v-else class="text-gray-500">目標人數: {{ match.activity?.target_count }} 人</p>
               </div>
             </div>
           </div>
@@ -193,16 +194,16 @@
                       ? 'badge-warning'
                       : participant.status === 'approved'
                         ? 'badge-success'
-                        : 'badge-danger',
+                        : participant.status === 'rejected' ? 'badge-danger' : 'bg-gray-100 text-gray-700',
                   ]"
                 >
                   {{ participationLabel(participant.status, match.status) }}
                 </span>
 
                 <button
-                  v-if="match.status === 'open' && participant.status === 'pending'"
+                  v-if="match.status === 'open' && participant.status === 'pending' && !match.is_full"
                   @click="reviewParticipant(participant.id, 'approved')"
-                  :disabled="isCompleting || reviewingParticipants.has(participant.id)"
+                  :disabled="isCompleting || isReviewing"
                   class="px-4 py-2 bg-green-500 hover:bg-green-600 text-white text-sm font-semibold rounded-xl transition-colors disabled:opacity-50"
                 >
                   通過
@@ -210,10 +211,18 @@
                 <button
                   v-if="match.status === 'open' && participant.status === 'pending'"
                   @click="reviewParticipant(participant.id, 'rejected')"
-                  :disabled="isCompleting || reviewingParticipants.has(participant.id)"
+                  :disabled="isCompleting || isReviewing"
                   class="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 text-sm font-semibold rounded-xl transition-colors disabled:opacity-50"
                 >
                   拒絕
+                </button>
+                <button
+                  v-if="match.status === 'open' && ['pending', 'approved'].includes(participant.status)"
+                  @click="reviewParticipant(participant.id, 'withdrawn')"
+                  :disabled="isCompleting || isReviewing"
+                  class="rounded-xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                >
+                  撤回報名
                 </button>
               </div>
             </div>
@@ -253,7 +262,7 @@
       class="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl bg-white p-6 text-gray-900 shadow-xl backdrop:bg-slate-950/50">
       <h2 id="match-status-title" class="text-xl font-bold">完成揪團？</h2>
       <p id="match-status-description" class="mt-3 text-sm leading-relaxed text-gray-600">
-        請在見面結束後確認。完成後會停止接受報名，主揪與已核准的參加者就能互評。
+        請在見面結束後確認。若有人未出席，請先撤回該筆報名。完成後會停止接受報名，主揪與已核准的參加者就能互評。
       </p>
       <form method="dialog" class="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         <button type="submit" class="btn-secondary" autofocus>保留揪團</button>
@@ -286,7 +295,7 @@ const isLoading = ref(false);
 const loadError = ref('');
 let currentLoad = 0;
 const isJoining = ref(false);
-const reviewingParticipants = ref(new Set<number>());
+const isReviewing = ref(false);
 const isCompleting = ref(false);
 const completeDialog = ref<HTMLDialogElement | null>(null);
 const reviewSection = ref<HTMLElement | null>(null);
@@ -298,11 +307,11 @@ const isOrganizer = computed(() => {
 });
 
 const canJoin = computed(() => !!match.value && !isOrganizer.value &&
-  match.value.status === 'open' && !match.value.participation_status &&
+  match.value.status === 'open' && !match.value.is_full && !match.value.participation_status &&
   Date.parse(match.value.match_time) > Date.now());
 
 const canComplete = computed(() => isOrganizer.value && match.value?.status === 'open' &&
-  !isCompleting.value && reviewingParticipants.value.size === 0);
+  !isCompleting.value && !isReviewing.value);
 
 const applicationLabel = computed(() =>
   participationLabel(match.value?.participation_status, match.value?.status)
@@ -365,7 +374,7 @@ async function loadMatchDetails(inBackground = false, focusReviews = false) {
 }
 
 const joinMatch = async () => {
-  if (isJoining.value) return;
+  if (isJoining.value || !canJoin.value) return;
   isJoining.value = true;
   const currentMatch = match.value;
 
@@ -376,7 +385,7 @@ const joinMatch = async () => {
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
       if (error.participationStatus) currentMatch.participation_status = error.participationStatus;
-      else await loadMatchDetails();
+      else if (match.value?.id === currentMatch.id) await loadMatchDetails(true);
     }
     toast.error(error instanceof Error ? error.message : '無法送出申請');
   } finally {
@@ -384,23 +393,29 @@ const joinMatch = async () => {
   }
 };
 
-const reviewParticipant = async (participantId: number, status: 'approved' | 'rejected') => {
-  if (isCompleting.value || reviewingParticipants.value.has(participantId)) return;
-  reviewingParticipants.value.add(participantId);
+const reviewParticipant = async (participantId: number, status: 'approved' | 'rejected' | 'withdrawn') => {
+  if (!canComplete.value) return;
+  if (status === 'withdrawn' && !window.confirm('確定撤回這筆報名？報名紀錄會保留。')) return;
+  currentLoad++;
+  isReviewing.value = true;
+  const matchId = match.value.id;
 
   try {
-    const matchId = match.value.id;
-    const response = status === 'approved'
-      ? await ApiService.approveParticipant(matchId, participantId)
-      : await ApiService.rejectParticipant(matchId, participantId);
-    const participant = participants.value.find((item) => item.id === participantId);
-    if (participant) participant.status = response.data.data.status;
+    const response = await ApiService.updateParticipantStatus(matchId, participantId, status);
+    if (match.value?.id === matchId) {
+      const participant = participants.value.find((item) => item.id === participantId);
+      if (participant) participant.status = response.data.data.status;
+      if (status === 'approved' && match.value.is_buy_one_get_one) match.value.is_full = true;
+      if (status === 'withdrawn') await loadMatchDetails(true);
+    }
     toast.success(participationLabel(response.data.data.status));
   } catch (error) {
-    if (error instanceof ApiError && error.status === 409) await loadMatchDetails();
+    if (error instanceof ApiError && error.status === 409 && match.value?.id === matchId) {
+      await loadMatchDetails(true);
+    }
     toast.error(error instanceof Error ? error.message : '無法審核申請');
   } finally {
-    reviewingParticipants.value.delete(participantId);
+    isReviewing.value = false;
   }
 };
 
@@ -434,7 +449,7 @@ async function refreshReviews() {
 
 function refreshOnReturn() {
   if (document.visibilityState !== 'visible' || isLoading.value || isCompleting.value ||
-      isJoining.value || reviewingParticipants.value.size) return;
+      isJoining.value || isReviewing.value) return;
   if (isOrganizer.value || match.value?.participation_status === 'approved') void refreshReviews();
 }
 

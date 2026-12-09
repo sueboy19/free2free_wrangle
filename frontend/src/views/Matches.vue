@@ -224,13 +224,17 @@
               查看詳情
             </router-link>
             <button
-              v-if="!isMyMatch(match) && !match.participation_status"
+              v-if="!isMyMatch(match) && !match.participation_status && !match.is_full"
               @click="joinMatch(match.id)"
               :disabled="joiningMatches.has(match.id)"
               class="flex-1 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white font-semibold py-2.5 rounded-xl text-sm transition-all duration-200 shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {{ joiningMatches.has(match.id) ? '加入中...' : '參與配對' }}
             </button>
+            <span v-else-if="match.is_full && !match.participation_status"
+              class="flex-1 rounded-xl bg-gray-50 py-2.5 text-center text-sm font-medium text-gray-600">
+              已額滿
+            </span>
             <span
               v-if="!isMyMatch(match) && match.participation_status"
               class="flex-1 py-2.5 text-center text-sm font-medium rounded-xl"
@@ -238,6 +242,7 @@
                 'bg-yellow-50 text-yellow-600': match.participation_status === 'pending',
                 'bg-green-50 text-green-600': match.participation_status === 'approved',
                 'bg-red-50 text-red-600': match.participation_status === 'rejected',
+                'bg-gray-100 text-gray-700': match.participation_status === 'withdrawn',
               }"
             >
               {{ participationLabel(match.participation_status) }}

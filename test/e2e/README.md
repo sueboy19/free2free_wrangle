@@ -11,7 +11,7 @@
 | `helpers.ts`                | 測試輔助函數（mock 登入、API 請求包裝等）    | -        |
 | `test-flow.test.ts`         | 配對完整流程測試（vitest）                   | 1        |
 | `concurrent-join.test.ts`   | 競態條件 - 並發參與測試                      | 3        |
-| `capacity-check.test.ts`    | 配對容量驗證測試（驗證當前無容量限制的行為） | 4        |
+| `capacity-check.test.ts`    | 一般活動報名與容量驗證                       | 3        |
 | `review-validation.test.ts` | 審核驗證測試                                 | 8        |
 | `review-permission.test.ts` | 評分權限驗證測試                             | 3        |
 
@@ -109,22 +109,9 @@ npm run e2e:report
 
 ### 2. 配對容量驗證測試 (`capacity-check.test.ts`)
 
-目的：驗證容量檢查邏輯
+一般活動可同時保留多筆待審核報名，並驗證主揪不能報名自己的揪團、參加者不能重複報名。
 
-**重要發現**：
-
-- 實際代碼（`src/routes/organizer.ts`）中並沒有實現容量檢查
-- 第 113-114 行註釋：「Note: No capacity check at application stage」
-- 第 168-169 行註釋：「Note: No capacity check during review stage」
-
-測試場景：
-
-- 當前行為：參與配對沒有容量限制
-- 記錄：當前系統缺少容量檢查
-- 開局者不能參與自己的配對
-- 同一用戶不能重複參與同一配對
-
-**建議**：需要在後續版本中實施容量檢查邏輯。
+買一送一的整合測試涵蓋同時核准、額滿阻擋、撤回後釋出名額，以及多件促銷的識別。
 
 ### 3. 審核驗證測試 (`review-validation.test.ts`)
 
@@ -157,11 +144,7 @@ npm run e2e:report
 
 ## 已知問題
 
-### 1. 容量檢查未實施
-
-參與配對和審核參與者時都沒有容量檢查，開局者可以批准任意數量的參與者，不受 `target_count` 限制。
-
-### 2. 測試框架集成問題
+### 測試框架集成問題
 
 當前的 E2E 測試文件需要修正以正確使用 vitest-pool-workers。測試函數應該使用以下語法：
 

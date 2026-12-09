@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth';
 import { Errors } from '../lib/errors';
+import { BUY_ONE_GET_ONE_SQL, MATCH_IS_FULL_SQL } from '../lib/matchCapacity';
 import { getReviewPartners, reviewPartnersSql } from '../lib/matchReviews';
 import { nextDay, taipeiDayStart } from '../lib/dates';
 import { activePromotionSql, CURRENT_UTC, matchActivityField } from '../lib/promotions';
@@ -149,6 +150,7 @@ router.get('/matches', optionalAuthMiddleware, async (c) => {
        m.organizer_id,
        m.match_time,
        m.status,
+       ${MATCH_IS_FULL_SQL} AS is_full,
        m.meeting_city,
        m.meeting_district,
        a.id as activity_db_id,
@@ -187,6 +189,7 @@ router.get('/matches', optionalAuthMiddleware, async (c) => {
     organizer_id: match.organizer_id,
     match_time: match.match_time,
     status: match.status,
+    is_full: Boolean(match.is_full),
     meeting_city: match.meeting_city,
     meeting_district: match.meeting_district,
     activity: {
@@ -322,6 +325,8 @@ router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
        m.organizer_id,
        m.match_time,
        m.status,
+       ${BUY_ONE_GET_ONE_SQL} AS is_buy_one_get_one,
+       ${MATCH_IS_FULL_SQL} AS is_full,
        a.id as activity_db_id,
        ${matchActivityField('title')},
        a.target_count,
@@ -374,6 +379,8 @@ router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
     organizer_id: result.organizer_id,
     match_time: result.match_time,
     status: result.status,
+    is_buy_one_get_one: Boolean(result.is_buy_one_get_one),
+    is_full: Boolean(result.is_full),
     target_count: result.target_count,
     location_id: result.location_db_id,
     location_name: result.location_name,

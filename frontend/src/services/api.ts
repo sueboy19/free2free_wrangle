@@ -251,16 +251,12 @@ export class ApiService {
   }
 
   // 開局者功能
-  static async approveParticipant(matchId: number, participantId: number) {
-    return apiClient.put(`/matches/${matchId}/participants/${participantId}`, {
-      status: 'approved',
-    });
-  }
-
-  static async rejectParticipant(matchId: number, participantId: number) {
-    return apiClient.put(`/matches/${matchId}/participants/${participantId}`, {
-      status: 'rejected',
-    });
+  static async updateParticipantStatus(
+    matchId: number,
+    participantId: number,
+    status: 'approved' | 'rejected' | 'withdrawn',
+  ) {
+    return apiClient.put(`/matches/${matchId}/participants/${participantId}`, { status });
   }
 
   // 評分功能

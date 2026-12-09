@@ -276,6 +276,104 @@ describe('Coffee match workflow', () => {
       expect.objectContaining({ id: match.id, status: 'cancelled', participation_status: 'approved' }),
     ]) });
   });
+  it('atomically limits a buy-one-get-one match to one approved guest and rejects new applications while full', async () => {
+    const other = await addApplicant(3);
+    const late = await addApplicant(4);
+    await env.DB.prepare("UPDATE activities SET title = '咖啡買一送一 12/15' WHERE id = 1").run();
+    const response = await request('/matches', organizer, 'POST', {
+      activity_id: 1, match_time: matchTime, ...taipeiRegion,
+      meeting_name: '測試門市', meeting_address: '測試路 1 號',
+    });
+    expect(response.status).toBe(200);
+    const { data: match } = await response.json<{ data: { id: number } }>();
+    const path = '/matches/' + match.id;
+    await env.DB.prepare("UPDATE activities SET title = '咖啡買10送10' WHERE id = 1").run();
+
+    const applications = await Promise.all([applicant, other].map(async (token) => {
+      const joined = await request(path + '/join', token, 'POST');
+      expect(joined.status).toBe(200);
+      return (await joined.json<{ data: { id: number } }>()).data;
+    }));
+    const approvals = await Promise.all(applications.map(({ id }) =>
+      request(path + '/participants/' + id, organizer, 'PUT', { status: 'approved' }),
+    ));
+    expect(approvals.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect(await approvals.find(({ status }) => status === 409)!.json()).toMatchObject({ error: expect.stringContaining('已額滿') });
+    expect(await (await request(path)).json()).toMatchObject({ data: {
+      is_buy_one_get_one: true, is_full: true,
+    } });
+    expect(await (await request('/matches')).json()).toMatchObject({ data: expect.arrayContaining([
+      expect.objectContaining({ id: match.id, is_full: true }),
+    ]) });
+    const fullJoin = await request(path + '/join', late, 'POST');
+    expect(fullJoin.status).toBe(409);
+    expect(await fullJoin.json()).toMatchObject({ error: '揪團已額滿' });
+    const winner = approvals.findIndex(({ ok }) => ok);
+    const roster = await (await request(path + '/participants', organizer)).json<{ data: { status: string }[] }>();
+    expect(roster.data.map(({ status }) => status).sort()).toEqual(['approved', 'pending']);
+    expect((await request(path + '/participants/' + applications[1 - winner].id, organizer, 'PUT', { status: 'rejected' })).status).toBe(200);
+    const approvedApplicant = [applicant, other][winner];
+    const applicationPath = path + '/participants/' + applications[winner].id;
+    const selfDelete = await request(path + '/join', approvedApplicant, 'DELETE');
+    expect(selfDelete.status).toBe(403);
+    expect(await selfDelete.json()).toMatchObject({ error: '只有開團者可以撤回報名' });
+    expect((await request(applicationPath, approvedApplicant, 'PUT', { status: 'withdrawn' })).status).toBe(403);
+    expect(await (await request(path, approvedApplicant)).json()).toMatchObject({
+      data: { is_full: true, participation_status: 'approved', meeting_address: '測試路 1 號' },
+    });
+
+    const withdrawn = await request(applicationPath, organizer, 'PUT', { status: 'withdrawn' });
+    expect(withdrawn.status).toBe(200);
+    expect(await (await request(path, approvedApplicant)).json()).toMatchObject({
+      data: { is_full: false, participation_status: 'withdrawn', meeting_name: null, meeting_address: null },
+    });
+    const retry = await request(path + '/join', approvedApplicant, 'POST');
+    expect(retry.status).toBe(409);
+    expect(await retry.json()).toMatchObject({ participation_status: 'withdrawn' });
+
+    const lateJoin = await request(path + '/join', late, 'POST');
+    expect(lateJoin.status).toBe(200);
+    const { data: lateApplication } = await lateJoin.json<{ data: { id: number } }>();
+    expect((await request(path + '/participants/' + lateApplication.id, organizer, 'PUT', { status: 'withdrawn' })).status).toBe(200);
+    const finalRoster = await (await request(path + '/participants', organizer)).json<{ data: { id: number; status: string }[] }>();
+    expect(finalRoster.data).toHaveLength(3);
+    expect(finalRoster.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: lateApplication.id, status: 'withdrawn' }),
+      expect.objectContaining({ id: applications[winner].id, status: 'withdrawn' }),
+      expect.objectContaining({ id: applications[1 - winner].id, status: 'rejected' }),
+    ]));
+  });
+
+  it('recognizes buy-one-get-one metadata without applying the limit to bulk offers', async () => {
+    const other = await addApplicant(3);
+    await applySql(`
+      INSERT INTO activities (id, title, target_count, location_id, created_by, store_brand, metadata)
+      VALUES (20, '大杯拿鐵', 4, 1, 1, '7-11', '{"deal_type":"買１杯，送１杯"}'),
+             (21, '拿鐵買1送10', 4, 1, 1, '7-11', '{"deal_type":"買10送10"}')
+    `);
+    for (const [activityId, limited] of [[20, true], [21, false]] as const) {
+      const created = await request('/matches', organizer, 'POST', {
+        activity_id: activityId, match_time: matchTime, ...taipeiRegion,
+        meeting_name: '測試門市', meeting_address: '測試路 1 號',
+      });
+      expect(created.status).toBe(200);
+      const { data: { id } } = await created.json<{ data: { id: number } }>();
+      const path = '/matches/' + id;
+      expect(await (await request(path)).json()).toMatchObject({ data: { is_buy_one_get_one: limited, is_full: false } });
+      const statuses = [];
+      for (const token of [applicant, other]) {
+        const joined = await request(path + '/join', token, 'POST');
+        if (!joined.ok) {
+          statuses.push(joined.status);
+          continue;
+        }
+        const { data } = await joined.json<{ data: { id: number } }>();
+        statuses.push((await request(path + '/participants/' + data.id, organizer, 'PUT', { status: 'approved' })).status);
+      }
+      expect(statuses).toEqual(limited ? [200, 409] : [200, 200]);
+    }
+  });
+
   it('filters and paginates by Taipei day and stable time/id, including only the current viewer’s status', async () => {
     await applySql(`
       INSERT INTO locations (id, name, address, latitude, longitude)

@@ -8,6 +8,8 @@ export function participationLabel(status: string | null | undefined, matchStatu
       return '已接受';
     case 'rejected':
       return '未接受';
+    case 'withdrawn':
+      return '已撤回';
     default:
       return '';
   }

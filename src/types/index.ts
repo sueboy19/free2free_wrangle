@@ -64,7 +64,7 @@ export interface MatchParticipant {
   id: number;
   match_id: number;
   user_id: number;
-  status: 'pending' | 'approved' | 'rejected';
+  status: 'pending' | 'approved' | 'rejected' | 'withdrawn';
   joined_at: string;
   match?: Match;
   user?: User;

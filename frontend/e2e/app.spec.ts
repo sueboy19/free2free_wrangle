@@ -20,6 +20,54 @@ test('登入頁不提供 Instagram 登入', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Instagram/i })).toHaveCount(0);
 });
 
+test('只有主揪能撤回報名並保留名單', async ({ page }) => {
+  const path = '/matches/953';
+  let applicationStatus = 'approved';
+  await page.addInitScript(() => {
+    localStorage.setItem('auth_token', 'withdraw-test-token');
+    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試主揪' }));
+  });
+  await page.route((url) => url.pathname.endsWith(path), (route) => {
+    if (route.request().isNavigationRequest()) return route.continue();
+    return route.fulfill({ json: { data: {
+      id: 953, organizer_id: 1, match_time: '2099-05-08T04:20:00.000Z', status: 'open',
+      is_buy_one_get_one: true, is_full: applicationStatus === 'approved',
+      activity: { title: '撤回報名測試', target_count: 2 },
+    } } });
+  });
+  await page.route('**' + path + '/participants', (route) => route.fulfill({ json: { data: [
+    { id: 7, status: applicationStatus, user: { name: '已核准的報名者' } },
+    { id: 8, status: 'pending', user: { name: '候補報名者' } },
+  ] } }));
+  await page.route('**' + path + '/participants/7', (route) => {
+    expect(route.request().headers().authorization).toBe('Bearer withdraw-test-token');
+    expect(route.request().method()).toBe('PUT');
+    expect(route.request().postDataJSON()).toEqual({ status: 'withdrawn' });
+    applicationStatus = 'withdrawn';
+    return route.fulfill({ json: { data: { id: 7, status: applicationStatus } } });
+  });
+
+  await page.goto(path);
+  const withdraw = page.getByRole('button', { name: '撤回報名', exact: true }).first();
+  const approve = page.getByRole('button', { name: '通過', exact: true });
+  await expect(page.getByText('已額滿', { exact: true })).toBeVisible();
+  await expect(approve).toHaveCount(0);
+  page.once('dialog', async (dialog) => {
+    expect(dialog.message()).toContain('報名紀錄會保留');
+    await dialog.dismiss();
+  });
+  await withdraw.click();
+  expect(applicationStatus).toBe('approved');
+  page.once('dialog', (dialog) => dialog.accept());
+  await withdraw.click();
+  await expect(approve).toBeEnabled();
+  await expect(page.getByText('已額滿', { exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText('已核准的報名者', { exact: true })).toBeVisible();
+  await expect(page.getByText('已撤回', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '撤回報名', exact: true })).toHaveCount(1);
+});
+
 test('主揪完成揪團後，雙方能互評並在重新整理後看到結果', async ({ page }) => {
   const path = '/matches/954';
   let status = 'open';

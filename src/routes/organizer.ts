@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { Errors } from '../lib/errors';
 import { readJsonBody } from '../lib/json';
+import { MATCH_IS_FULL_SQL } from '../lib/matchCapacity';
 import { activePromotionSql, CURRENT_UTC, PROMOTION_SNAPSHOT } from '../lib/promotions';
 import { authMiddleware, organizerAuthMiddleware } from '../middleware/auth';
 import { normalizeRegionName, districtsForCity } from '../../shared/taiwanRegions';
@@ -24,6 +25,13 @@ async function verifyOrganizer(
   if ((match as any).organizer_id !== userId) {
     throw Errors.forbidden('只有開局者才能執行此操作');
   }
+}
+
+function getMatchAdmission(db: D1Database, id: number) {
+  return db.prepare(
+    `SELECT m.organizer_id, m.status, m.match_time, ${MATCH_IS_FULL_SQL} AS is_full
+     FROM matches m JOIN activities a ON a.id = m.activity_id WHERE m.id = ?`,
+  ).bind(id).first<{ organizer_id: number; status: string; match_time: string; is_full: number }>();
 }
 
 router.post('/matches', authMiddleware, async (c) => {
@@ -121,9 +129,10 @@ router.post('/matches/:id/join', authMiddleware, async (c) => {
 
   const participant = await c.env.DB.prepare(
     `INSERT INTO match_participants (match_id, user_id, status, joined_at)
-     SELECT id, ?, 'pending', datetime('now') FROM matches
-     WHERE id = ? AND status = 'open' AND organizer_id <> ?
-       AND match_time > ${CURRENT_UTC}
+     SELECT m.id, ?, 'pending', datetime('now')
+     FROM matches m JOIN activities a ON a.id = m.activity_id
+     WHERE m.id = ? AND m.status = 'open' AND m.organizer_id <> ?
+       AND m.match_time > ${CURRENT_UTC} AND NOT ${MATCH_IS_FULL_SQL}
      ON CONFLICT (match_id, user_id) DO NOTHING
      RETURNING *`
   ).bind(userId, matchId, userId).first();
@@ -132,8 +141,7 @@ router.post('/matches/:id/join', authMiddleware, async (c) => {
     return c.json({ data: participant });
   }
 
-  const match = await c.env.DB.prepare('SELECT organizer_id, status, match_time FROM matches WHERE id = ?')
-    .bind(matchId).first<{ organizer_id: number; status: string; match_time: string }>();
+  const match = await getMatchAdmission(c.env.DB, matchId);
   if (!match) {
     throw Errors.notFound('Match', '配對不存在');
   }
@@ -146,7 +154,9 @@ router.post('/matches/:id/join', authMiddleware, async (c) => {
 
   const existing = await c.env.DB.prepare('SELECT status FROM match_participants WHERE match_id = ? AND user_id = ?')
     .bind(matchId, userId).first<{ status: string }>();
-  throw Errors.conflict('您已經參與過此配對', { participation_status: existing?.status ?? null });
+  if (existing) throw Errors.conflict('您已經參與過此配對', { participation_status: existing.status });
+  if (match.is_full) throw Errors.conflict('揪團已額滿');
+  throw Errors.conflict('申請狀態已變更，請重新整理再試');
 });
 
 router.put('/matches/:matchId/participants/:participantId', organizerAuthMiddleware, async (c) => {
@@ -157,7 +167,7 @@ router.put('/matches/:matchId/participants/:participantId', organizerAuthMiddlew
   const body = await readJsonBody(c.req);
   const { status } = body;
 
-  if (!['approved', 'rejected'].includes(status)) {
+  if (!['approved', 'rejected', 'withdrawn'].includes(status)) {
     throw Errors.validation('Invalid status');
   }
 
@@ -165,24 +175,31 @@ router.put('/matches/:matchId/participants/:participantId', organizerAuthMiddlew
   await verifyOrganizer(c.env.DB, matchId, (user as any).id);
 
   const updatedParticipant = await c.env.DB.prepare(
-    `UPDATE match_participants SET status = ?
-     WHERE id = ? AND match_id = ? AND status = 'pending'
-       AND EXISTS (SELECT 1 FROM matches WHERE id = ? AND organizer_id = ? AND status = 'open')
+    `UPDATE match_participants SET status = ?1
+     WHERE id = ?2 AND match_id = ?3
+       AND (status = 'pending' OR (?1 = 'withdrawn' AND status = 'approved'))
+       AND EXISTS (
+         SELECT 1 FROM matches m JOIN activities a ON a.id = m.activity_id
+         WHERE m.id = ?3 AND m.organizer_id = ?4 AND m.status = 'open'
+           AND (?1 <> 'approved' OR NOT ${MATCH_IS_FULL_SQL})
+       )
      RETURNING *`
-  ).bind(status, participantId, matchId, matchId, (user as any).id).first();
+  ).bind(status, participantId, matchId, (user as any).id).first();
 
   if (!updatedParticipant) {
-    const match = await c.env.DB.prepare('SELECT status FROM matches WHERE id = ?')
-      .bind(matchId).first<{ status: string }>();
+    const match = await getMatchAdmission(c.env.DB, matchId);
     if (match?.status !== 'open') {
-      throw Errors.conflict('配對已關閉或已完成，無法審核');
+      throw Errors.conflict('配對已關閉或已完成，無法變更報名狀態');
     }
 
     const application = await c.env.DB.prepare(
-      'SELECT id FROM match_participants WHERE id = ? AND match_id = ?'
-    ).bind(participantId, matchId).first();
+      'SELECT status FROM match_participants WHERE id = ? AND match_id = ?'
+    ).bind(participantId, matchId).first<{ status: string }>();
     if (!application) {
       throw Errors.notFound('Participant', '參與者不存在');
+    }
+    if (application.status === 'pending' && status === 'approved' && match.is_full) {
+      throw Errors.conflict('揪團已額滿，只能核准一位參加者');
     }
 
     throw Errors.conflict('申請狀態已變更，請重新整理');
@@ -208,17 +225,8 @@ router.delete('/matches/:id', authMiddleware, async (c) => {
   return c.json({ success: (result.meta.changes || 0) > 0 });
 });
 
-router.delete('/matches/:id/join', authMiddleware, async (c) => {
-  const user = c.get('user' as never);
-  const matchId = c.req.param('id');
-
-  const result = await c.env.DB.prepare(
-    'DELETE FROM match_participants WHERE match_id = ? AND user_id = ?'
-  )
-    .bind(matchId, (user as any).id)
-    .run();
-
-  return c.json({ success: (result.meta.changes || 0) > 0 });
+router.delete('/matches/:id/join', authMiddleware, () => {
+  throw Errors.forbidden('只有開團者可以撤回報名');
 });
 
 export default router;
