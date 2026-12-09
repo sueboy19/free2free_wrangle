@@ -47,6 +47,11 @@
           >
             門市管理
           </button>
+          <button type="button" @click="activeTab = 'moderation'"
+            class="whitespace-nowrap border-b-2 px-1 py-2 text-sm font-medium"
+            :class="activeTab === 'moderation' ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700'">
+            爭議與檢舉
+          </button>
         </nav>
       </div>
 
@@ -433,6 +438,7 @@
         </div>
       </div>
       <MeetingStoreCatalogAdmin v-if="activeTab === 'stores' && !isLoading" />
+      <ModerationAdmin v-if="activeTab === 'moderation'" />
     </main>
   </div>
 </template>
@@ -445,6 +451,7 @@ import { useToast } from 'vue-toastification';
 import Navigation from '@/components/Navigation.vue';
 import MeetingRegionFields from '@/components/MeetingRegionFields.vue';
 import MeetingStoreCatalogAdmin from '@/components/MeetingStoreCatalogAdmin.vue';
+import ModerationAdmin from '@/components/ModerationAdmin.vue';
 import { normalizeRegionName } from '../../../shared/taiwanRegions';
 import { isMeetingStoreBrand, meetingStoreBrandLabels } from '../../../shared/meetingStoreBrands';
 

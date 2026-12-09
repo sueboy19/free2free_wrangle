@@ -4,8 +4,11 @@
     <div class="mt-3 grid gap-4" :class="{ 'sm:grid-cols-2': sent }">
       <div v-if="sent">
         <p class="text-sm text-gray-600">我給的評價</p>
-        <p class="font-semibold text-gray-900">{{ sent.score }} / 5 星</p>
-        <p v-if="sent.comment" class="mt-1 whitespace-pre-wrap break-words text-sm text-gray-700">{{ sent.comment }}</p>
+        <p v-if="sent.hidden" class="text-sm text-gray-500">此評價已隱藏</p>
+        <template v-else>
+          <p class="font-semibold text-gray-900">{{ sent.score }} / 5 星</p>
+          <p v-if="sent.comment" class="mt-1 whitespace-pre-wrap break-words text-sm text-gray-700">{{ sent.comment }}</p>
+        </template>
       </div>
       <form v-else @submit.prevent="submit">
         <fieldset :disabled="saving">
@@ -33,8 +36,13 @@
         </fieldset>
       </form>
       <div class="border-t border-gray-100 pt-3 sm:border-0 sm:pt-0">
-        <p class="text-sm text-gray-600">收到的評價</p>
-        <template v-if="partner.received">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="text-sm text-gray-600">收到的評價</p>
+          <MatchReport v-if="partner.received?.id && !partner.received.hidden"
+            :key="partner.received.id" :match-id="matchId" :review-id="partner.received.id" />
+        </div>
+        <p v-if="partner.received?.hidden" class="text-sm text-gray-500">此評價已隱藏</p>
+        <template v-else-if="partner.received">
           <p class="font-semibold text-gray-900">{{ partner.received.score }} / 5 星</p>
           <p v-if="partner.received.comment" class="mt-1 whitespace-pre-wrap break-words text-sm text-gray-700">{{ partner.received.comment }}</p>
         </template>
@@ -49,6 +57,7 @@
 import { computed, ref } from 'vue';
 import type { MatchReview, ReviewPartner } from '@/lib/matches';
 import ApiService, { ApiError } from '@/services/api';
+import MatchReport from '@/components/MatchReport.vue';
 
 const props = defineProps<{ matchId: number; partner: ReviewPartner }>();
 const emit = defineEmits<{ refresh: [] }>();
@@ -69,7 +78,7 @@ async function submit() {
       score: score.value,
       comment: comment.value,
     });
-    confirmed.value = data.data;
+    confirmed.value = { ...data.data, hidden: false };
   } catch (err) {
     error.value = err instanceof Error ? err.message : '評價送出失敗，請再試一次';
     if (err instanceof ApiError && err.status === 409) emit('refresh');

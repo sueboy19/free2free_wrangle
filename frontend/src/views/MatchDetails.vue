@@ -124,6 +124,9 @@
           </div>
         </div>
 
+        <MatchReport v-if="authStore.isAuthenticated && match.dispute_partners?.length"
+          :key="`${match.id}-${authStore.user?.id}`" :match-id="match.id" :partners="match.dispute_partners" />
+
         <section v-if="reviewPartners.length" id="match-reviews" ref="reviewSection" class="card scroll-mt-6"
           aria-labelledby="match-reviews-title" tabindex="-1">
           <h2 id="match-reviews-title" class="text-xl font-bold text-gray-900">揪團互評</h2>
@@ -284,6 +287,7 @@ import { format } from 'date-fns';
 import { zhTW } from 'date-fns/locale';
 import Navigation from '@/components/Navigation.vue';
 import MatchReviewForm from '@/components/MatchReviewForm.vue';
+import MatchReport from '@/components/MatchReport.vue';
 
 const route = useRoute();
 const authStore = useAuthStore();

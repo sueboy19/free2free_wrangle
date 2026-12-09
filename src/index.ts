@@ -5,6 +5,7 @@ import adminRoutes from './routes/admin';
 import userRoutes from './routes/user';
 import organizerRoutes from './routes/organizer';
 import reviewRoutes from './routes/review';
+import moderationRoutes from './routes/moderation';
 
 import { AppError, Errors } from './lib/errors';
 
@@ -52,5 +53,6 @@ app.route('/', adminRoutes);
 app.route('/', userRoutes);
 app.route('/', organizerRoutes);
 app.route('/', reviewRoutes);
+app.route('/', moderationRoutes);
 
 export default app;

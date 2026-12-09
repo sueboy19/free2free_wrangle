@@ -1,5 +1,6 @@
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
-import type { Match, MatchQuery, MeetingStore } from '@/lib/matches';
+import type { Match, MatchQuery, MeetingStore, VisibleMatchReview } from '@/lib/matches';
+import type { CaseStatus, ModerationAction, ModerationCase, ModerationCaseDetail, ModerationNotice, ModerationPage } from '@/lib/moderation';
 import { useToast } from 'vue-toastification';
 import type { MeetingStoreBrand } from '../../../shared/meetingStoreBrands';
 
@@ -272,9 +273,37 @@ export class ApiService {
 
   // 評分功能
   static async createReview(matchId: number, reviewData: { reviewee_id: number; score: number; comment: string }) {
-    return apiClient.post<{ data: { score: number; comment: string | null } }>('/reviews', {
+    return apiClient.post<{ data: Omit<VisibleMatchReview, 'hidden'> }>('/reviews', {
       ...reviewData, match_id: matchId,
     });
+  }
+
+  static reportReview(reviewId: number, reason: string) {
+    return apiClient.post<{ data: { id: number } }>(`/reviews/${reviewId}/report`, { reason });
+  }
+
+  static reportDispute(matchId: number, counterpartId: number, reason: string) {
+    return apiClient.post<{ data: { id: number } }>(`/matches/${matchId}/disputes`, { counterpart_id: counterpartId, reason });
+  }
+
+  static getModerationCases(status: CaseStatus, before?: number) {
+    return apiClient.get<ModerationPage<ModerationCase>>('/admin/moderation/cases', { params: { status, before } });
+  }
+
+  static getModerationCase(id: number) {
+    return apiClient.get<{ data: ModerationCaseDetail }>(`/admin/moderation/cases/${id}`);
+  }
+
+  static decideModerationCase(id: number, decision: { action: ModerationAction; version: number; note: string; review_id?: number }) {
+    return apiClient.post(`/admin/moderation/cases/${id}/actions`, decision);
+  }
+
+  static getNotifications(before?: number) {
+    return apiClient.get<ModerationPage<ModerationNotice>>('/notifications', { params: { before } });
+  }
+
+  static readNotification(id: number) {
+    return apiClient.put(`/notifications/${id}/read`);
   }
 
   static async likeReview(reviewId: number) {

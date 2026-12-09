@@ -12,6 +12,7 @@ import catalogSchema from '../../migrations/0009_meeting_store_catalog.sql?raw';
 import beverageCatalogSchema from '../../migrations/0010_beverage_store_catalog.sql?raw';
 import teaChainCatalogSchema from '../../migrations/0011_50lan_coco_store_catalog.sql?raw';
 import publicationSchema from '../../migrations/0012_activity_publication.sql?raw';
+import moderationSchema from '../../migrations/0013_match_moderation.sql?raw';
 
 const secret = 'local-integration-test-secret-32-characters';
 const bindings = { ...env, JWT_SECRET: secret };
@@ -70,6 +71,7 @@ describe('Coffee match workflow', () => {
     await applySql(beverageCatalogSchema);
     await applySql(teaChainCatalogSchema);
     await applySql(publicationSchema);
+    await applySql(moderationSchema);
 
     const jwt = new JWTManager(secret);
     const [host, guest] = (await env.DB.prepare('SELECT * FROM users ORDER BY id').all<User>()).results;
@@ -128,13 +130,13 @@ describe('Coffee match workflow', () => {
     const hostReviews = await Promise.all([submit(organizer, 2), submit(organizer, 2)]);
     expect(hostReviews.map((response) => response.status).sort()).toEqual([200, 409]);
     expect(await detail(applicant)).toMatchObject({ data: { review_partners: [
-      { id: 1, sent: null, received: { score: 5, comment: null } },
+      { id: 1, sent: null, received: { id: expect.any(Number), hidden: false, score: 5, comment: null } },
     ] } });
     expect((await submit(applicant, 1, 4, '  很準時  ')).status).toBe(200);
     expect((await submit(otherGuest, 1, 3)).status).toBe(200);
     expect(await detail(organizer)).toMatchObject({ data: { review_partners: expect.arrayContaining([
-      { id: 2, name: '申請者', sent: { score: 5, comment: null }, received: { score: 4, comment: '很準時' } },
-      { id: 61, name: '測試參加者 61', sent: null, received: { score: 3, comment: null } },
+      { id: 2, name: '申請者', sent: { id: expect.any(Number), hidden: false, score: 5, comment: null }, received: { id: expect.any(Number), hidden: false, score: 4, comment: '很準時' } },
+      { id: 61, name: '測試參加者 61', sent: null, received: { id: expect.any(Number), hidden: false, score: 3, comment: null } },
     ]) } });
     expect(await detail()).toMatchObject({ data: { review_partners: [] } });
     await history(applicant, 0);

@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth';
 import { Errors } from '../lib/errors';
 import { BUY_ONE_GET_ONE_SQL, MATCH_IS_FULL_SQL } from '../lib/matchCapacity';
-import { getReviewPartners, reviewPartnersSql } from '../lib/matchReviews';
+import { getDisputePartners, getReviewPartners, reviewPartnersSql } from '../lib/matchReviews';
 import { nextDay, taipeiDayStart } from '../lib/dates';
 import { activePromotionSql, CURRENT_UTC, matchActivityField } from '../lib/promotions';
 import { normalizeRegionName, districtsForCity } from '../../shared/taiwanRegions';
@@ -369,9 +369,15 @@ router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
   const reviewPartners = user && canSeeMeeting && result.status === 'completed'
     ? await getReviewPartners(c.env.DB, id, user.id)
     : [];
+  const disputePartners = user && canSeeMeeting
+    ? (result.status === 'completed'
+      ? reviewPartners.map(({ id, name }) => ({ id, name }))
+      : await getDisputePartners(c.env.DB, id, user.id))
+    : [];
   const flattenedMatch = {
     participation_status: result.participation_status,
     review_partners: reviewPartners,
+    dispute_partners: disputePartners,
     meeting_name: canSeeMeeting ? result.meeting_name : null,
     meeting_address: canSeeMeeting ? result.meeting_address : null,
     meeting_city: result.meeting_city,
@@ -446,9 +452,10 @@ router.get('/matches/:id/participants', optionalAuthMiddleware, async (c) => {
 });
 
 router.get('/matches/:id/reviews', async (c) => {
+  c.header('Cache-Control', 'no-store');
   const id = c.req.param('id');
   const result = await c.env.DB.prepare(
-    'SELECT * FROM reviews WHERE match_id = ? ORDER BY created_at DESC'
+    'SELECT * FROM reviews WHERE match_id = ? AND hidden = 0 ORDER BY created_at DESC'
   )
     .bind(id)
     .all();

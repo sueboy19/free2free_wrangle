@@ -57,12 +57,13 @@ router.post('/reviews', authMiddleware, async (c) => {
 });
 
 router.get('/reviews', async (c) => {
+  c.header('Cache-Control', 'no-store');
   const matchId = c.req.query('match_id');
   const reviewerId = c.req.query('reviewer_id');
 
   // Build query with proper parameter binding to prevent SQL injection
-  let query = 'SELECT * FROM reviews WHERE 1=1';
-  const params: any[] = [];
+  let query = 'SELECT * FROM reviews WHERE hidden = 0';
+  const params: string[] = [];
 
   if (matchId) {
     query += ' AND match_id = ?';
@@ -93,6 +94,9 @@ router.post('/reviews/:id/like', authMiddleware, async (c) => {
     throw Errors.validation('is_like must be a boolean');
   }
 
+  const visible = await c.env.DB.prepare('SELECT id FROM reviews WHERE id = ? AND hidden = 0').bind(reviewId).first();
+  if (!visible) throw Errors.notFound('Review', '評價不存在');
+
   const existing = await c.env.DB.prepare(
     'SELECT * FROM review_likes WHERE review_id = ? AND user_id = ?'
   )
@@ -120,9 +124,22 @@ router.delete('/reviews/:id', authMiddleware, async (c) => {
   const user = c.get('user' as never);
   const reviewId = c.req.param('id');
 
-  const result = await c.env.DB.prepare('DELETE FROM reviews WHERE id = ? AND reviewer_id = ?')
-    .bind(reviewId, (user as any).id)
-    .run();
+  const removable = `id = ?1 AND reviewer_id = ?2 AND NOT EXISTS (
+    SELECT 1 FROM moderation_cases mc WHERE mc.match_id = reviews.match_id AND (
+      mc.review_id = reviews.id OR (mc.kind = 'dispute' AND
+        min(mc.reporter_id, mc.counterpart_id) = min(reviews.reviewer_id, reviews.reviewee_id) AND
+        max(mc.reporter_id, mc.counterpart_id) = max(reviews.reviewer_id, reviews.reviewee_id))
+    )
+  )`;
+  const [, result] = await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM review_likes WHERE review_id IN (SELECT id FROM reviews WHERE ${removable})`)
+      .bind(reviewId, (user as any).id),
+    c.env.DB.prepare(`DELETE FROM reviews WHERE ${removable}`).bind(reviewId, (user as any).id),
+  ]);
+  if (!result.meta.changes && await c.env.DB.prepare('SELECT id FROM reviews WHERE id = ? AND reviewer_id = ?')
+    .bind(reviewId, (user as any).id).first()) {
+    throw Errors.conflict('此評價涉及回報案件，須保留供審查');
+  }
 
   return c.json({ success: (result.meta.changes || 0) > 0 });
 });

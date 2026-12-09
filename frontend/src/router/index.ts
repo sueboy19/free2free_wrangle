@@ -8,6 +8,7 @@ const AuthCallback = () => import('@/views/AuthCallback.vue');
 const Matches = () => import('@/views/Matches.vue');
 const CreateMatch = () => import('@/views/CreateMatch.vue');
 const MyMatches = () => import('@/views/MyMatches.vue');
+const Notifications = () => import('@/views/Notifications.vue');
 const Admin = () => import('@/views/Admin.vue');
 const Profile = () => import('@/views/Profile.vue');
 const MatchDetails = () => import('@/views/MatchDetails.vue');
@@ -60,6 +61,12 @@ const routes = [
     name: 'Profile',
     component: Profile,
     meta: { title: '個人資料', requiresAuth: true },
+  },
+  {
+    path: '/notifications',
+    name: 'Notifications',
+    component: Notifications,
+    meta: { title: '站內通知', requiresAuth: true },
   },
   {
     path: '/admin',

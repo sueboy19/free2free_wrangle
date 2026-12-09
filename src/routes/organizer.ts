@@ -216,12 +216,16 @@ router.delete('/matches/:id', authMiddleware, async (c) => {
   // Verify user is the organizer
   await verifyOrganizer(c.env.DB, id, (user as any).id);
 
+  const noCases = 'NOT EXISTS (SELECT 1 FROM moderation_cases WHERE match_id = ?1)';
   const [, , , result] = await c.env.DB.batch([
-    c.env.DB.prepare('DELETE FROM review_likes WHERE review_id IN (SELECT id FROM reviews WHERE match_id = ?)').bind(id),
-    c.env.DB.prepare('DELETE FROM reviews WHERE match_id = ?').bind(id),
-    c.env.DB.prepare('DELETE FROM match_participants WHERE match_id = ?').bind(id),
-    c.env.DB.prepare('DELETE FROM matches WHERE id = ?').bind(id),
+    c.env.DB.prepare(`DELETE FROM review_likes WHERE ${noCases} AND review_id IN (SELECT id FROM reviews WHERE match_id = ?1)`).bind(id),
+    c.env.DB.prepare(`DELETE FROM reviews WHERE match_id = ?1 AND ${noCases}`).bind(id),
+    c.env.DB.prepare(`DELETE FROM match_participants WHERE match_id = ?1 AND ${noCases}`).bind(id),
+    c.env.DB.prepare(`DELETE FROM matches WHERE id = ?1 AND ${noCases}`).bind(id),
   ]);
+  if (!result.meta.changes && await c.env.DB.prepare('SELECT id FROM moderation_cases WHERE match_id = ? LIMIT 1').bind(id).first()) {
+    throw Errors.conflict('此揪團涉及回報案件，須保留供審查');
+  }
 
   return c.json({ success: (result.meta.changes || 0) > 0 });
 });

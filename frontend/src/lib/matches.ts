@@ -30,10 +30,14 @@ export interface Match {
   };
 }
 
-export interface MatchReview {
+export interface VisibleMatchReview {
+  id: number;
+  hidden: false;
   score: number;
   comment: string | null;
 }
+
+export type MatchReview = VisibleMatchReview | { id: number; hidden: true };
 
 export interface ReviewPartner {
   id: number;

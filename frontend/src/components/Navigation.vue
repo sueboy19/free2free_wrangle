@@ -31,6 +31,9 @@
           >
             個人資料
           </router-link>
+          <router-link to="/notifications" :class="[currentPath === '/notifications' ? 'nav-link-active' : '', 'nav-link']">
+            站內通知
+          </router-link>
           <router-link
             v-if="authStore.isAdmin"
             to="/admin"
@@ -124,6 +127,11 @@
               ]"
             >
               個人資料
+            </router-link>
+            <router-link to="/notifications" @click="mobileMenuOpen = false"
+              class="block rounded-xl px-4 py-3 text-base font-medium"
+              :class="currentPath === '/notifications' ? 'bg-primary-50 text-primary-600' : 'text-gray-600 hover:bg-gray-50'">
+              站內通知
             </router-link>
             <router-link
               v-if="authStore.isAdmin"

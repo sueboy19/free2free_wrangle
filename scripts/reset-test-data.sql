@@ -10,6 +10,9 @@
 PRAGMA foreign_keys = OFF;
 
 -- 清空所有資料表（按依賴順序）
+DELETE FROM moderation_notice_reads;
+DELETE FROM moderation_actions;
+DELETE FROM moderation_cases;
 DELETE FROM review_likes;
 DELETE FROM reviews;
 DELETE FROM match_participants;
@@ -22,7 +25,7 @@ DELETE FROM admins;
 DELETE FROM sessions;
 
 -- 重置 autoincrement 序列
-DELETE FROM sqlite_sequence WHERE name IN ('users', 'locations', 'activities', 'matches', 'match_participants', 'reviews', 'review_likes', 'refresh_tokens', 'admins', 'sessions');
+DELETE FROM sqlite_sequence WHERE name IN ('users', 'locations', 'activities', 'matches', 'match_participants', 'reviews', 'review_likes', 'refresh_tokens', 'admins', 'sessions', 'moderation_cases', 'moderation_actions');
 
 PRAGMA foreign_keys = ON;
 

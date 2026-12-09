@@ -707,6 +707,9 @@ export class DB {
 
   // Helper methods
   async clearAllTables(): Promise<void> {
+    await this.db.prepare('DELETE FROM moderation_notice_reads').run();
+    await this.db.prepare('DELETE FROM moderation_actions').run();
+    await this.db.prepare('DELETE FROM moderation_cases').run();
     await this.db.prepare('DELETE FROM review_likes').run();
     await this.db.prepare('DELETE FROM reviews').run();
     await this.db.prepare('DELETE FROM match_participants').run();
