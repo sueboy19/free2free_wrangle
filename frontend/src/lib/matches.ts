@@ -44,6 +44,7 @@ export interface ReviewPartner {
 
 export interface MatchQuery {
   limit?: number;
+  exclude_unpublished_activity?: boolean;
   q?: string;
   meeting_city?: string;
   meeting_district?: string;

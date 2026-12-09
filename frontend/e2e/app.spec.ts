@@ -162,12 +162,97 @@ test('主揪完成揪團後，雙方能互評並在重新整理後看到結果',
   await expect(section.getByText('5 / 5 星')).toBeVisible();
 });
 
+test('管理員下架前須確認，重新整理仍可找到活動並重新上架', async ({ page }) => {
+  let published = true;
+  const requests: boolean[] = [];
+  await page.addInitScript(() => {
+    localStorage.setItem('auth_token', 'test-admin-token');
+    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
+  });
+  await page.route('**/admin/activities', (route) => route.fulfill({ json: {
+    data: [{ id: 119, title: '示範咖啡優惠', store_brand: 'familymart', target_count: 2,
+      location_name: '便利商店門市', unpublished_by_admin: published ? 0 : 1 }],
+  } }));
+  await page.route('**/admin/locations', (route) => route.fulfill({ json: { data: [] } }));
+  await page.route('**/admin/activities/119/publication', (route) => {
+    expect(route.request().method()).toBe('PUT');
+    expect(route.request().headers().authorization).toBe('Bearer test-admin-token');
+    published = route.request().postDataJSON().published;
+    requests.push(published);
+    return route.fulfill({ json: { data: { id: 119, published } } });
+  });
+
+  await page.goto('/admin');
+  const row = page.getByRole('row').filter({ hasText: '示範咖啡優惠' });
+  const unpublish = row.getByRole('button', { name: '下架', exact: true });
+  const republish = row.getByRole('button', { name: '重新上架', exact: true });
+
+  page.once('dialog', async (dialog) => {
+    expect(dialog.message()).toContain('原揪團連結及報名紀錄會保留');
+    await dialog.dismiss();
+  });
+  await unpublish.click();
+  expect(requests).toEqual([]);
+
+  page.once('dialog', (dialog) => dialog.accept());
+  await unpublish.click();
+  await expect(row.getByText('已下架', { exact: true })).toBeVisible();
+  await expect(republish).toBeVisible();
+  await page.reload();
+  await expect(republish).toBeVisible();
+  await republish.click();
+  await expect(unpublish).toBeVisible();
+  await expect(row.getByText('已下架', { exact: true })).toHaveCount(0);
+  expect(requests).toEqual([false, true]);
+});
+
+test('後台單筆與批次刪除有揪團紀錄的活動時提示改用下架', async ({ page }) => {
+  const blockedMessage = '選取的活動已有揪團紀錄，請改用「下架」以保留原連結與報名紀錄。';
+  const requests: string[] = [];
+  await page.addInitScript(() => {
+    localStorage.setItem('auth_token', 'test-admin-token');
+    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
+  });
+  await page.route('**/admin/activities', (route) => route.fulfill({ json: { data: [
+    { id: 119, title: '已有揪團的優惠', store_brand: 'familymart', target_count: 2 },
+    { id: 120, title: '未曾開團的優惠', store_brand: 'familymart', target_count: 2 },
+  ] } }));
+  await page.route('**/admin/locations', (route) => route.fulfill({ json: { data: [] } }));
+  await page.route('**/admin/activities/119', (route) => {
+    expect(route.request().method()).toBe('DELETE');
+    requests.push('single');
+    return route.fulfill({ status: 409, json: { code: 'CONFLICT', error: blockedMessage } });
+  });
+  await page.route('**/admin/activities/batch-delete', (route) => {
+    expect(route.request().postDataJSON().ids).toEqual(expect.arrayContaining([119, 120]));
+    requests.push('batch');
+    return route.fulfill({ status: 409, json: { code: 'CONFLICT', error: blockedMessage } });
+  });
+
+  await page.goto('/admin');
+  const protectedRow = page.getByRole('row').filter({ hasText: '已有揪團的優惠' });
+  const unusedRow = page.getByRole('row').filter({ hasText: '未曾開團的優惠' });
+  page.once('dialog', (dialog) => dialog.accept());
+  await protectedRow.getByRole('button', { name: '刪除', exact: true }).click();
+  await expect(page.getByRole('alert').getByText(blockedMessage, { exact: true })).toBeVisible();
+  await expect(protectedRow.getByRole('button', { name: '下架', exact: true })).toBeVisible();
+  await closeToast(page);
+
+  await page.getByRole('checkbox', { name: '全選活動' }).check();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: '刪除已選 (2)' }).click();
+  await expect(page.getByRole('alert').getByText(blockedMessage, { exact: true })).toBeVisible();
+  await expect(protectedRow.getByRole('checkbox')).toBeChecked();
+  await expect(unusedRow.getByRole('checkbox')).toBeChecked();
+  expect(requests).toEqual(['single', 'batch']);
+});
+
 test('管理後台可逐筆新增已核對的便利商店和飲料店門市', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('auth_token', 'test-admin-token');
     localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
   });
-  await page.route('**/activities', (route) => route.fulfill({ json: { data: [] } }));
+  await page.route('**/admin/activities', (route) => route.fulfill({ json: { data: [] } }));
   await page.route('**/admin/locations', (route) => route.fulfill({ json: { data: [] } }));
   const entries = [
     { brand: '7-11', city: '臺北市', district: '中正區', name: '站前門市', address: '臺北市中正區館前路1號' },
@@ -218,7 +303,7 @@ test('管理後台門市分頁與品牌、地區及店名地址搜尋由 API 處
     localStorage.setItem('auth_token', 'test-admin-token');
     localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
   });
-  await page.route('**/activities', route => route.fulfill({ json: { data: [] } }));
+  await page.route('**/admin/activities', route => route.fulfill({ json: { data: [] } }));
   await page.route('**/admin/locations', route => route.fulfill({ json: { data: [] } }));
   const original = { brand: '7-11', city: '臺北市', district: '中正區', name: '', address: '' };
   const stores = [
@@ -320,7 +405,7 @@ test('管理後台地點可合併縣市、行政區、名稱或地址搜尋', as
     localStorage.setItem('auth_token', 'test-admin-token');
     localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
   });
-  await page.route('**/activities', (route) => route.fulfill({ json: { data: [] } }));
+  await page.route('**/admin/activities', (route) => route.fulfill({ json: { data: [] } }));
   await page.route('**/admin/locations', (route) => route.fulfill({ json: { data: locations } }));
   await page.goto('/admin');
   await page.getByRole('button', { name: '地點管理' }).click();
@@ -392,7 +477,7 @@ test('管理後台補填地區會儲存原地點並更新未標記與地區篩�
     localStorage.setItem('auth_token', 'test-admin-token');
     localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
   });
-  await page.route('**/activities', (route) => route.fulfill({ json: { data: [] } }));
+  await page.route('**/admin/activities', (route) => route.fulfill({ json: { data: [] } }));
   await page.route('**/admin/locations', (route) => {
     if (route.request().method() === 'POST') createRequests++;
     return route.fulfill({ json: { data: [saved, other], total: 2 } });
@@ -485,7 +570,7 @@ test('管理後台品牌篩選可搭配搜尋與舊期別，全選只包含可�
     localStorage.setItem('auth_token', 'test-admin-token');
     localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
   });
-  await page.route('**/activities', (route) => route.fulfill({ json: { data: empty ? [] : rows } }));
+  await page.route('**/admin/activities', (route) => route.fulfill({ json: { data: empty ? [] : rows } }));
   await page.route('**/admin/locations', (route) => route.fulfill({ json: { data: [] } }));
   await page.route('**/admin/activities/batch-delete', (route) => {
     const { ids } = route.request().postDataJSON();

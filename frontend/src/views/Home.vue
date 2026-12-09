@@ -322,7 +322,7 @@ onMounted(async () => {
   if (authStore.isAuthenticated) {
     matchesLoading.value = true;
     try {
-      const { data } = await ApiService.getMatches({ limit: 6 });
+      const { data } = await ApiService.getMatches({ limit: 6, exclude_unpublished_activity: true });
       featuredMatches.value = data.data;
     } catch (error) {
       console.error('載入推薦配對失敗:', error);

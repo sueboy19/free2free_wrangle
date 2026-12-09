@@ -11,6 +11,7 @@ import regionSchema from '../../migrations/0008_match_meeting_region.sql?raw';
 import catalogSchema from '../../migrations/0009_meeting_store_catalog.sql?raw';
 import beverageCatalogSchema from '../../migrations/0010_beverage_store_catalog.sql?raw';
 import teaChainCatalogSchema from '../../migrations/0011_50lan_coco_store_catalog.sql?raw';
+import publicationSchema from '../../migrations/0012_activity_publication.sql?raw';
 
 const secret = 'local-integration-test-secret-32-characters';
 const bindings = { ...env, JWT_SECRET: secret };
@@ -68,6 +69,7 @@ describe('Coffee match workflow', () => {
     await applySql(catalogSchema);
     await applySql(beverageCatalogSchema);
     await applySql(teaChainCatalogSchema);
+    await applySql(publicationSchema);
 
     const jwt = new JWTManager(secret);
     const [host, guest] = (await env.DB.prepare('SELECT * FROM users ORDER BY id').all<User>()).results;
@@ -372,6 +374,134 @@ describe('Coffee match workflow', () => {
       }
       expect(statuses).toEqual(limited ? [200, 409] : [200, 200]);
     }
+  });
+
+  it('lets only admins hide and republish an activity without changing its existing matches or registrations', async () => {
+    const path = '/admin/activities/1/publication';
+    const setPublished = (published: boolean, token?: string) => request(path, token, 'PUT', { published });
+    const hasItem = async (url: string, id: number) => {
+      const { data } = await (await request(url)).json<{ data: { id: number }[] }>();
+      return data.some((item) => item.id === id);
+    };
+    expect((await setPublished(false)).status).toBe(401);
+    expect((await setPublished(false, applicant)).status).toBe(403);
+    expect((await request(path, organizer, 'PUT', { published: 'false' })).status).toBe(400);
+    expect((await request('/admin/activities/999/publication', organizer, 'PUT', { published: false })).status).toBe(404);
+
+    expect(await hasItem('/promotions', 1)).toBe(true);
+    expect(await hasItem('/activities?available=true', 1)).toBe(true);
+    expect(await hasItem('/matches?exclude_unpublished_activity=true', 1)).toBe(true);
+    const before = await (await request('/matches/1', applicant)).json();
+    const rosterBefore = await (await request('/matches/1/participants', organizer)).json();
+    const hidden = await setPublished(false, organizer);
+    expect(await hidden.json()).toEqual({ data: { id: 1, published: false } });
+    for (const url of ['/promotions', '/activities', '/activities?available=true', '/matches?exclude_unpublished_activity=true']) {
+      expect(await hasItem(url, 1)).toBe(false);
+    }
+    expect((await request('/activities/1')).status).toBe(404);
+    expect(await (await request('/admin/activities', organizer)).json()).toMatchObject({ data: expect.arrayContaining([
+      expect.objectContaining({ id: 1, unpublished_by_admin: 1, location_name: '通用門市', creator_name: '主辦人' }),
+    ]) });
+    expect((await request('/matches', organizer, 'POST', { activity_id: 1, match_time: matchTime })).status).toBe(409);
+    expect(await (await request('/matches/1', applicant)).json()).toEqual(before);
+    expect(await (await request('/matches/1/participants', organizer)).json()).toEqual(rosterBefore);
+
+    expect(await (await setPublished(true, organizer)).json()).toEqual({ data: { id: 1, published: true } });
+    expect(await hasItem('/promotions', 1)).toBe(true);
+    expect(await hasItem('/activities?available=true', 1)).toBe(true);
+    expect(await hasItem('/matches?exclude_unpublished_activity=true', 1)).toBe(true);
+  });
+
+  it('supports unbranded activities and restores previously disabled local promotions through the new controls', async () => {
+    const created = await request('/admin/activities', organizer, 'POST', {
+      title: '本機活動', target_count: 2, location_id: 1,
+    });
+    const { data: { id } } = await created.json<{ data: { id: number } }>();
+    const path = `/admin/activities/${id}/publication`;
+    expect((await request(path, organizer, 'PUT', { published: false })).status).toBe(200);
+    const hidden = await (await request('/activities?available=true')).json<{ data: { id: number }[] }>();
+    expect(hidden.data.some((item) => item.id === id)).toBe(false);
+    expect((await request('/matches', organizer, 'POST', { activity_id: id, match_time: matchTime, ...taipeiRegion })).status).toBe(409);
+    expect((await request(path, organizer, 'PUT', { published: true })).status).toBe(200);
+    expect((await request('/matches', organizer, 'POST', { activity_id: id, match_time: matchTime, ...taipeiRegion })).status).toBe(200);
+
+    // The lifecycle migration had already disabled duplicate local row 9 before publication controls existed.
+    expect(await (await request('/admin/activities/9', organizer)).json()).toMatchObject({
+      data: { promotion_enabled: 0, unpublished_by_admin: 1 },
+    });
+    expect((await request('/admin/activities/9/publication', organizer, 'PUT', { published: true })).status).toBe(200);
+    expect(await (await request('/admin/activities/9', organizer)).json()).toMatchObject({
+      data: { promotion_enabled: 1, unpublished_by_admin: 0 },
+    });
+  });
+
+  it('blocks single and mixed batch deletion when any selected activity has a match, including cancelled matches', async () => {
+    await addApplicant(3);
+    await applySql(`
+      INSERT INTO activities (id, title, target_count, location_id, created_by)
+      VALUES (30, '可批次刪除的活動', 2, 1, 1), (31, '可單筆刪除的活動', 2, 1, 1), (32, '另一個未開團活動', 2, 1, 1);
+      INSERT INTO match_participants (match_id, user_id, status, joined_at)
+      VALUES (1, 3, 'pending', '2026-01-03');
+    `);
+    const single = '/admin/activities/1';
+    const batch = '/admin/activities/batch-delete';
+    expect((await request(single, applicant, 'DELETE')).status).toBe(403);
+    expect((await request(batch, applicant, 'POST', { ids: [1, 30] })).status).toBe(403);
+    expect((await request(single, organizer, 'DELETE')).status).toBe(409);
+
+    await env.DB.prepare("UPDATE matches SET status = 'cancelled' WHERE activity_id = 1").run();
+    const matchBefore = await (await request('/matches/1')).json();
+    const rosterBefore = await (await request('/matches/1/participants', organizer)).json();
+    expect(rosterBefore).toMatchObject({ data: [
+      { user_id: 3, status: 'pending' }, { user_id: 2, status: 'approved' },
+    ] });
+    const blocked = await request(single, organizer, 'DELETE');
+    const mixed = await request(batch, organizer, 'POST', { ids: [30, 1] });
+    for (const response of [blocked, mixed]) {
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        code: 'CONFLICT', blocked_activity_ids: [1], error: expect.stringContaining('請改用「下架」'),
+      });
+    }
+
+    expect((await request(single, organizer)).status).toBe(200);
+    expect((await request('/admin/activities/30', organizer)).status).toBe(200);
+    const matchAfter = await request('/matches/1');
+    expect(matchAfter.status).toBe(200);
+    expect(await matchAfter.json()).toEqual(matchBefore);
+    expect(await (await request('/matches/1/participants', organizer)).json()).toEqual(rosterBefore);
+
+    expect((await request(batch, organizer, 'POST', { ids: [0, 30] })).status).toBe(400);
+    expect(await (await request('/admin/activities/31', organizer, 'DELETE')).json()).toEqual({ success: true });
+    expect(await (await request(batch, organizer, 'POST', { ids: [30, 32, 32] })).json()).toEqual({ success: true, deleted: 2 });
+    for (const id of [30, 31, 32]) {
+      expect((await request('/admin/activities/' + id, organizer)).status).toBe(404);
+    }
+  });
+
+  it('keeps the activity if match creation wins a race with bulk deletion', async () => {
+    await applySql(`
+      INSERT INTO activities (id, title, target_count, location_id, created_by)
+      VALUES (30, '同時開團的活動', 2, 1, 1), (31, '一併選取的活動', 2, 1, 1);
+    `);
+    const [created, removed] = await Promise.all([
+      request('/matches', organizer, 'POST', { activity_id: 30, match_time: matchTime, ...taipeiRegion }),
+      request('/admin/activities/batch-delete', organizer, 'POST', { ids: [30, 31] }),
+    ]);
+    if (created.ok) {
+      expect(removed.status).toBe(409);
+      const { data: { id } } = await created.json<{ data: { id: number } }>();
+      expect((await request('/matches/' + id)).status).toBe(200);
+      for (const activityId of [30, 31]) {
+        expect((await request('/admin/activities/' + activityId, organizer)).status).toBe(200);
+      }
+    } else {
+      expect([404, 409]).toContain(created.status);
+      expect(await removed.json()).toEqual({ success: true, deleted: 2 });
+      expect((await request('/admin/activities/30', organizer)).status).toBe(404);
+    }
+    expect(await env.DB.prepare(`SELECT count(*) AS total FROM matches m
+      LEFT JOIN activities a ON a.id = m.activity_id WHERE a.id IS NULL`).first('total')).toBe(0);
   });
 
   it('filters and paginates by Taipei day and stable time/id, including only the current viewer’s status', async () => {
@@ -680,6 +810,20 @@ describe('Coffee match workflow', () => {
       const removedMatch = await request('/matches', organizer, 'POST', { ...venue, activity_id: removed.id, match_time: matchTime });
       expect(removedMatch.status).toBe(409);
       expect(await removedMatch.json()).toMatchObject({ code: 'CONFLICT' });
+
+      const publication = '/admin/activities/1/publication';
+      expect((await request(publication, organizer, 'PUT', { published: false })).status).toBe(200);
+      feed.mockResolvedValueOnce(page(0, 1, offer(501, '同步後的拿鐵買一送一')));
+      expect((await request('/admin/import-coffee-promotions', organizer, 'POST')).status).toBe(200);
+      expect(await (await request('/promotions')).json()).toEqual({ data: [] });
+      expect(await (await request('/admin/activities/1', organizer)).json()).toMatchObject({
+        data: { promotion_enabled: 1, unpublished_by_admin: 1 },
+      });
+
+      feed.mockResolvedValueOnce(page(0, 1, offer(501, '過期的拿鐵買一送一', { end_date: '2020-01-02' })));
+      expect((await request('/admin/import-coffee-promotions', organizer, 'POST')).status).toBe(200);
+      expect((await request(publication, organizer, 'PUT', { published: true })).status).toBe(409);
+      expect(await (await request('/promotions')).json()).toEqual({ data: [] });
     } finally {
       feed.mockRestore();
     }

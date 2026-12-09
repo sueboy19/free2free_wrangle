@@ -66,7 +66,8 @@
             <button
               v-if="selectedActivityIds.length > 0"
               @click="batchDeleteActivities"
-              class="bg-red-500 hover:bg-red-600 text-white text-sm py-2 px-4 rounded-lg font-medium transition-colors"
+              :disabled="isDeletingActivities"
+              class="bg-red-500 hover:bg-red-600 text-white text-sm py-2 px-4 rounded-lg font-medium transition-colors disabled:opacity-50"
             >
               刪除已選 ({{ selectedActivityIds.length }})
             </button>
@@ -223,6 +224,7 @@
                       <span v-if="startDate" class="font-semibold tabular-nums text-slate-800">開始 {{ startDate }}</span>
                       <span v-if="endDate" class="tabular-nums">截止 {{ endDate }}</span>
                       <span v-if="latest" class="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-900">{{ startDate ? '最新期別' : '最新一筆' }}</span>
+                      <span v-if="activity.unpublished_by_admin" class="rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-800">已下架</span>
                     </div>
                   </td>
                   <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
@@ -242,8 +244,18 @@
                       編輯
                     </button>
                     <button
+                      type="button"
+                      :disabled="changingPublication.has(activity.id)"
+                      @click="toggleActivityPublication(activity)"
+                      class="mr-4 text-primary-700 hover:text-primary-900 disabled:opacity-50"
+                    >
+                      {{ activity.unpublished_by_admin ? '重新上架' : '下架' }}
+                    </button>
+                    <button
+                      type="button"
                       @click="deleteActivity(activity.id)"
-                      class="text-red-600 hover:text-red-900"
+                      :disabled="isDeletingActivities"
+                      class="text-red-600 hover:text-red-900 disabled:opacity-50"
                     >
                       刪除
                     </button>
@@ -451,6 +463,8 @@ const showOlderActivities = ref(false);
 const activitySearch = ref('');
 const selectedActivityBrand = ref<string | null>(null);
 const selectedActivityIds = ref<number[]>([]);
+const changingPublication = ref(new Set<number>());
+const isDeletingActivities = ref(false);
 
 const activities = ref<Activity[]>([]);
 const promotionDateFormat = new Intl.DateTimeFormat('zh-TW', {
@@ -575,7 +589,7 @@ const locationFormDistrict = ref('');
 // 載入活動列表
 const loadActivities = async () => {
   try {
-    const response = await ApiService.getActivities();
+    const response = await ApiService.getAdminActivities();
     activities.value = Array.isArray(response.data?.data) ? response.data.data : [];
     if (selectedActivityBrand.value && !activityGroups.value.some((group) => group.brand === selectedActivityBrand.value)) {
       selectedActivityBrand.value = null;
@@ -670,17 +684,40 @@ const toggleLocationForm = () => {
   else showLocationForm.value = true;
 };
 
+async function toggleActivityPublication(activity: Activity) {
+  if (changingPublication.value.has(activity.id)) return;
+  const published = activity.unpublished_by_admin === 1;
+  if (!published && !window.confirm(
+    `確定下架「${activity.title}」？下架後會從首頁和開團選單移除，原揪團連結及報名紀錄會保留。`,
+  )) return;
+
+  changingPublication.value.add(activity.id);
+  try {
+    const { data: { data: result } } = await ApiService.setActivityPublication(activity.id, published);
+    activities.value = activities.value.map((row) => row.id === result.id
+      ? { ...row, unpublished_by_admin: result.published ? 0 : 1 }
+      : row);
+    toast.success(result.published ? '活動已重新上架' : '活動已下架');
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '無法更新活動上架狀態');
+  } finally {
+    changingPublication.value.delete(activity.id);
+  }
+}
+
 // 刪除活動
 const deleteActivity = async (id: number) => {
-  if (confirm('確定要刪除這個活動嗎？')) {
-    try {
-      await ApiService.deleteActivity(id);
-      toast.success('活動刪除成功');
-      await loadActivities();
-    } catch (error) {
-      console.error('刪除活動失敗:', error);
-      toast.error('刪除活動失敗');
-    }
+  if (isDeletingActivities.value || !confirm('確定要刪除這個活動嗎？')) return;
+  isDeletingActivities.value = true;
+  try {
+    const { data } = await ApiService.deleteActivity(id);
+    if (data.success) toast.success('活動刪除成功');
+    else toast.info('活動已不在列表中');
+    await loadActivities();
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '刪除活動失敗');
+  } finally {
+    isDeletingActivities.value = false;
   }
 };
 
@@ -708,15 +745,19 @@ const toggleSelectAll = (e: Event) => {
 
 // 批次刪除
 const batchDeleteActivities = async () => {
-  if (!confirm(`確定要刪除 ${selectedActivityIds.value.length} 個活動嗎？`)) return;
+  const ids = [...selectedActivityIds.value];
+  if (isDeletingActivities.value || !ids.length || !confirm(`確定要刪除 ${ids.length} 個活動嗎？`)) return;
+  isDeletingActivities.value = true;
   try {
-    await ApiService.batchDeleteActivities(selectedActivityIds.value);
-    toast.success(`已刪除 ${selectedActivityIds.value.length} 個活動`);
+    const { data } = await ApiService.batchDeleteActivities(ids);
+    if (data.deleted > 0) toast.success(`已刪除 ${data.deleted} 個活動`);
+    else toast.info('選取的活動已不在列表中');
     selectedActivityIds.value = [];
     await loadActivities();
   } catch (error) {
-    console.error('批次刪除失敗:', error);
-    toast.error('批次刪除失敗');
+    toast.error(error instanceof Error ? error.message : '批次刪除失敗');
+  } finally {
+    isDeletingActivities.value = false;
   }
 };
 

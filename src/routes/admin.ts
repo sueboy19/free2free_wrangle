@@ -1,13 +1,19 @@
 import { Hono } from 'hono';
 import { Errors } from '../lib/errors';
 import { readJsonBody } from '../lib/json';
-import { activePromotionSql, syncCoffeePromotions } from '../lib/promotions';
+import { activePromotionSql, promotionWindowSql, syncCoffeePromotions } from '../lib/promotions';
 import { adminAuthMiddleware } from '../middleware/auth';
 import type { Location, MeetingStoreCatalogEntry } from '../types';
 import { districtsForCity, normalizeRegionName, taiwanCities, taiwanDistricts } from '../../shared/taiwanRegions';
 import { isMeetingStoreBrand } from '../../shared/meetingStoreBrands';
 
 const router = new Hono<{ Bindings: Env }>();
+const ACTIVITIES_WITH_DETAILS = `SELECT a.*, l.name AS location_name, l.address AS location_address,
+  l.latitude AS location_latitude, l.longitude AS location_longitude, u.name AS creator_name
+  FROM activities a
+  LEFT JOIN locations l ON a.location_id = l.id
+  LEFT JOIN users u ON a.created_by = u.id`;
+
 const districtNames = [...new Set(Object.values(taiwanDistricts).flat())];
 
 function splitLocationAddress(address: string) {
@@ -112,16 +118,13 @@ router.post('/admin/meeting-store-catalog', adminAuthMiddleware, async (c) => {
   return c.json({ data: store }, 201);
 });
 
-// Public endpoint to get all activities (no auth required)
 router.get('/activities', async (c) => {
   const availableOnly = c.req.query('available') === 'true';
+  c.header('Cache-Control', 'no-store');
   const result = await c.env.DB.prepare(
-    `SELECT a.*, l.name as location_name, l.address as location_address, l.latitude as location_latitude, l.longitude as location_longitude,
-            u.name as creator_name
-     FROM activities a
-     LEFT JOIN locations l ON a.location_id = l.id
-     LEFT JOIN users u ON a.created_by = u.id
-     ${availableOnly ? `WHERE a.store_brand IS NULL OR (${activePromotionSql()})` : ''}
+    `${ACTIVITIES_WITH_DETAILS}
+     WHERE a.unpublished_by_admin = 0
+       ${availableOnly ? `AND (a.store_brand IS NULL OR (${activePromotionSql()}))` : ''}
      ORDER BY a.id DESC`
   ).all();
   return c.json({ data: result.results || [] });
@@ -129,11 +132,12 @@ router.get('/activities', async (c) => {
 
 router.get('/activities/:id', async (c) => {
   const id = c.req.param('id');
+  c.header('Cache-Control', 'no-store');
   const activity = await c.env.DB.prepare(
     `SELECT a.*, l.name as location_name, l.address as location_address, l.latitude as location_latitude, l.longitude as location_longitude
      FROM activities a
      LEFT JOIN locations l ON a.location_id = l.id
-     WHERE a.id = ?`
+     WHERE a.id = ? AND a.unpublished_by_admin = 0`
   )
     .bind(id)
     .first();
@@ -272,8 +276,32 @@ router.post('/admin/activities', adminAuthMiddleware, async (c) => {
 });
 
 router.get('/admin/activities', adminAuthMiddleware, async (c) => {
-  const result = await c.env.DB.prepare('SELECT * FROM activities ORDER BY id DESC').all();
+  c.header('Cache-Control', 'private, no-store');
+  const result = await c.env.DB.prepare(`${ACTIVITIES_WITH_DETAILS} ORDER BY a.id DESC`).all();
   return c.json({ data: result.results || [], total: result.results?.length || 0 });
+});
+
+router.put('/admin/activities/:id/publication', adminAuthMiddleware, async (c) => {
+  const id = c.req.param('id');
+  const { published } = await readJsonBody(c.req);
+  if (typeof published !== 'boolean') throw Errors.validation('請指定活動是否上架');
+
+  const updated = await c.env.DB.prepare(
+    `UPDATE activities AS a
+     SET unpublished_by_admin = ?1,
+         promotion_enabled = CASE WHEN ?1 = 0 AND promotion_source IS NULL THEN 1 ELSE promotion_enabled END
+     WHERE a.id = ?2 AND (?1 = 1 OR a.store_brand IS NULL OR (
+       (a.promotion_source IS NULL OR a.promotion_enabled = 1) AND ${promotionWindowSql()}
+     ))
+     RETURNING id, unpublished_by_admin`,
+  ).bind(Number(!published), id).first<{ id: number; unpublished_by_admin: 0 | 1 }>();
+  if (!updated) {
+    const activity = await c.env.DB.prepare('SELECT id FROM activities WHERE id = ?').bind(id).first();
+    if (!activity) throw Errors.notFound('Activity', '活動不存在');
+    throw Errors.conflict('優惠尚未開始、已到期或來源已下架，無法重新上架');
+  }
+
+  return c.json({ data: { id: updated.id, published: updated.unpublished_by_admin === 0 } });
 });
 
 router.get('/admin/activities/:id', adminAuthMiddleware, async (c) => {
@@ -310,29 +338,47 @@ router.put('/admin/activities/:id', adminAuthMiddleware, async (c) => {
   return c.json({ data: activity });
 });
 
-router.delete('/admin/activities/:id', adminAuthMiddleware, async (c) => {
-  const id = c.req.param('id');
-  const result = await c.env.DB.prepare('DELETE FROM activities WHERE id = ?').bind(id).run();
+async function deleteActivitiesWithoutMatches(db: D1Database, ids: number[]) {
+  const requestedIds = JSON.stringify(ids);
+  // The guard covers the entire selection in the same write, including concurrent match creation.
+  const [deletion, blocked] = await db.batch<{ activity_id: number }>([
+    db.prepare(`DELETE FROM activities
+      WHERE id IN (SELECT value FROM json_each(?1))
+        AND NOT EXISTS (
+          SELECT 1 FROM matches WHERE activity_id IN (SELECT value FROM json_each(?1))
+        )`).bind(requestedIds),
+    db.prepare(`SELECT DISTINCT activity_id FROM matches
+      WHERE activity_id IN (SELECT value FROM json_each(?)) ORDER BY activity_id`).bind(requestedIds),
+  ]);
 
-  return c.json({ success: (result.meta.changes || 0) > 0 });
+  if (blocked.results.length > 0) {
+    throw Errors.conflict('選取的活動已有揪團紀錄，請改用「下架」以保留原連結與報名紀錄。', {
+      blocked_activity_ids: blocked.results.map(({ activity_id }) => activity_id),
+    });
+  }
+  return deletion.meta.changes || 0;
+}
+
+router.delete('/admin/activities/:id', adminAuthMiddleware, async (c) => {
+  const rawId = c.req.param('id');
+  const id = Number(rawId);
+  if (!/^\d+$/u.test(rawId) || !Number.isSafeInteger(id) || id < 1) {
+    throw Errors.validation('請提供有效的活動 ID');
+  }
+  const deleted = await deleteActivitiesWithoutMatches(c.env.DB, [id]);
+  return c.json({ success: deleted > 0 });
 });
 
 // 批次刪除活動
 router.post('/admin/activities/batch-delete', adminAuthMiddleware, async (c) => {
   const { ids } = await readJsonBody(c.req);
-  if (!Array.isArray(ids) || ids.length === 0) {
-    throw Errors.validation('請提供要刪除的活動 ID 列表');
+  if (!Array.isArray(ids) || ids.length === 0 ||
+      ids.some((id) => !Number.isSafeInteger(id) || id < 1)) {
+    throw Errors.validation('請提供有效的活動 ID 列表');
   }
 
-  const placeholders = ids.map(() => '?').join(',');
-  await c.env.DB.prepare(`DELETE FROM match_participants WHERE match_id IN (SELECT id FROM matches WHERE activity_id IN (${placeholders}))`)
-    .bind(...ids).run();
-  await c.env.DB.prepare(`DELETE FROM matches WHERE activity_id IN (${placeholders})`)
-    .bind(...ids).run();
-  const result = await c.env.DB.prepare(`DELETE FROM activities WHERE id IN (${placeholders})`)
-    .bind(...ids).run();
-
-  return c.json({ success: true, deleted: result.meta.changes || 0 });
+  const deleted = await deleteActivitiesWithoutMatches(c.env.DB, ids);
+  return c.json({ success: true, deleted });
 });
 
 router.post('/admin/import-coffee-promotions', adminAuthMiddleware, async (c) => {

@@ -71,7 +71,7 @@ router.get('/promotions', async (c) => {
     `SELECT a.*, l.name as location_name, l.address as location_address, l.latitude as location_latitude, l.longitude as location_longitude
      FROM activities a
      LEFT JOIN locations l ON a.location_id = l.id
-     WHERE a.store_brand IS NOT NULL AND ${activePromotionSql()}
+     WHERE a.store_brand IS NOT NULL AND a.unpublished_by_admin = 0 AND ${activePromotionSql()}
      ORDER BY a.promotion_synced_at DESC, a.id DESC`
   ).all();
 
@@ -89,6 +89,8 @@ router.get('/matches', optionalAuthMiddleware, async (c) => {
 
   const filters = [`m.status = 'open' AND m.match_time > ${CURRENT_UTC}`];
   const params: (string | number | null)[] = [user?.id ?? null];
+
+  if (query.exclude_unpublished_activity === 'true') filters.push('a.unpublished_by_admin = 0');
 
   const keyword = query.q?.trim();
   if (keyword) {

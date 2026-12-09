@@ -58,6 +58,7 @@ export interface CatalogMeetingStore extends MeetingStore {
 
 export interface Activity extends ActivityIdentity {
   target_count: number;
+  unpublished_by_admin?: 0 | 1;
   promotion_ends_at?: string | null;
   description?: string | null;
   location_name?: string | null;
@@ -133,6 +134,10 @@ export class ApiService {
     return apiClient.get<{ data: Activity[] }>('/activities', { params: available ? { available: true } : undefined });
   }
 
+  static async getAdminActivities() {
+    return apiClient.get<{ data: Activity[] }>('/admin/activities');
+  }
+
   static async getActivity(id: number) {
     return apiClient.get(`/activities/${id}`);
   }
@@ -145,12 +150,18 @@ export class ApiService {
     return apiClient.put(`/admin/activities/${id}`, activityData);
   }
 
+  static async setActivityPublication(id: number, published: boolean) {
+    return apiClient.put<{ data: { id: number; published: boolean } }>(
+      `/admin/activities/${id}/publication`, { published },
+    );
+  }
+
   static async deleteActivity(id: number) {
-    return apiClient.delete(`/admin/activities/${id}`);
+    return apiClient.delete<{ success: boolean }>(`/admin/activities/${id}`);
   }
 
   static async batchDeleteActivities(ids: number[]) {
-    return apiClient.post('/admin/activities/batch-delete', { ids });
+    return apiClient.post<{ success: boolean; deleted: number }>('/admin/activities/batch-delete', { ids });
   }
 
   // 地點管理

@@ -8,10 +8,13 @@ const STORE = { name: '便利商店門市', address: '各門市', latitude: 0, l
 
 export const CURRENT_UTC = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
-export function activePromotionSql(at = CURRENT_UTC): string {
-  return `a.promotion_enabled = 1
-    AND (a.promotion_starts_at IS NULL OR a.promotion_starts_at <= ${at})
+export function promotionWindowSql(at = CURRENT_UTC): string {
+  return `(a.promotion_starts_at IS NULL OR a.promotion_starts_at <= ${at})
     AND (a.promotion_ends_at IS NULL OR a.promotion_ends_at > ${at})`;
+}
+
+export function activePromotionSql(at = CURRENT_UTC): string {
+  return `a.promotion_enabled = 1 AND ${promotionWindowSql(at)}`;
 }
 
 export const PROMOTION_SNAPSHOT = `json_object('title', a.title, 'description', a.description,

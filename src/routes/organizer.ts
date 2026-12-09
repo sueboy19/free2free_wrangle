@@ -56,11 +56,12 @@ router.post('/matches', authMiddleware, async (c) => {
     throw Errors.validation('配對時間必須是有效的未來時間');
   }
 
-  const activity = await c.env.DB.prepare('SELECT store_brand FROM activities WHERE id = ?')
-    .bind(activity_id).first<{ store_brand: string | null }>();
+  const activity = await c.env.DB.prepare('SELECT store_brand, unpublished_by_admin FROM activities WHERE id = ?')
+    .bind(activity_id).first<{ store_brand: string | null; unpublished_by_admin: number }>();
   if (!activity) {
     throw Errors.notFound('Activity', '活動不存在');
   }
+  if (activity.unpublished_by_admin) throw Errors.conflict('活動已下架，無法建立新揪團');
 
   const meetingName = typeof body.meeting_name === 'string' ? body.meeting_name.trim() : '';
   const meetingAddress = typeof body.meeting_address === 'string' ? body.meeting_address.trim() : '';
@@ -81,7 +82,7 @@ router.post('/matches', authMiddleware, async (c) => {
      SELECT a.id, ?, ?, 'open', ?, ?, ?, ?,
        CASE WHEN a.store_brand IS NOT NULL THEN ${PROMOTION_SNAPSHOT} END
      FROM activities a
-     WHERE a.id = ? AND (
+     WHERE a.id = ? AND a.unpublished_by_admin = 0 AND (
        a.store_brand IS NULL OR ((${activePromotionSql()}) AND (${activePromotionSql('?2')}))
      )
      RETURNING id, activity_id, organizer_id, match_time, status, meeting_name, meeting_address,
@@ -89,7 +90,7 @@ router.post('/matches', authMiddleware, async (c) => {
   ).bind((user as any).id, matchTime, meetingName || null, meetingAddress || null, meetingCity, meetingDistrict, activity_id)
     .first();
 
-  if (!match) throw Errors.conflict('優惠已失效、尚未開始，或所選見面時間超出優惠有效期間');
+  if (!match) throw Errors.conflict('活動已下架、優惠已失效、尚未開始，或所選見面時間超出優惠有效期間');
   return c.json({ data: match });
 });
 
