@@ -34,3 +34,21 @@ export function normalizeRegionName(value: unknown) {
 export function districtsForCity(city: string): readonly string[] {
   return Object.prototype.hasOwnProperty.call(taiwanDistricts, city) ? taiwanDistricts[city] : [];
 }
+
+export function splitLocationAddress(address: string) {
+  const compact = address.normalize('NFKC').replace(/\s+/gu, '');
+  const postalCode = compact.match(/^\d{3}(?:\d{2,3})?/u)?.[0] ?? '';
+  const localAddress = compact.slice(postalCode.length);
+  const normalized = normalizeRegionName(localAddress);
+  const city = taiwanCities.find((name) => normalized.startsWith(name)) ?? null;
+  return { postalCode, city, remainder: localAddress.slice(city?.length ?? 0) };
+}
+
+export function locationRegion(address: string) {
+  const { city, remainder } = splitLocationAddress(address);
+  const normalized = normalizeRegionName(remainder);
+  const district = city
+    ? districtsForCity(city).find((name) => normalized.startsWith(name)) ?? null
+    : null;
+  return { city, district };
+}

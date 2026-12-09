@@ -15,13 +15,13 @@
       <div v-else-if="match" class="space-y-6">
         <!-- 配對基本資訊 -->
         <div class="card-elevated">
-          <div class="flex justify-between items-start mb-6">
-            <h1 class="text-3xl font-bold text-gray-900">
-              {{ match.activity_title || match.activity?.title || '未知活動' }}
+          <div class="flex justify-between items-start gap-4 mb-6">
+            <h1 class="min-w-0 break-words text-2xl sm:text-3xl font-bold text-gray-900">
+              {{ matchTitle }}
             </h1>
             <span
               :class="[
-                'badge',
+                'badge shrink-0',
                 match.status === 'open'
                   ? (match.is_full ? 'badge-warning' : 'badge-success')
                   : match.status === 'completed'
@@ -39,7 +39,7 @@
             </span>
           </div>
 
-          <p class="text-gray-500 mb-6 text-lg leading-relaxed">
+          <p v-if="match.activity?.description" class="text-gray-600 mb-6 text-lg leading-relaxed whitespace-pre-line">
             {{ match.activity?.description }}
           </p>
 
@@ -69,9 +69,13 @@
                 </svg>
               </div>
               <div>
-                <p class="text-sm text-gray-600">{{ formatMeetingRegion(match.meeting_city, match.meeting_district) }}</p>
-                <p class="font-semibold text-gray-900">{{ match.meeting_name || match.activity?.location?.name }}</p>
-                <p class="text-gray-500">{{ match.meeting_address || match.activity?.location?.address }}</p>
+                <p class="text-sm text-gray-600">見面地區</p>
+                <p class="font-semibold text-gray-900">{{ meetingRegion }}</p>
+                <template v-if="canSeeMeeting && (meetingName || meetingAddress)">
+                  <p v-if="meetingName" class="text-gray-900">{{ meetingName }}</p>
+                  <p v-if="meetingAddress" class="text-gray-600">{{ meetingAddress }}</p>
+                </template>
+                <p v-else-if="!canSeeMeeting && match.status === 'open'" class="text-sm text-gray-600">報名審核通過後顯示詳細集合地點。</p>
               </div>
             </div>
 
@@ -94,38 +98,28 @@
                 </svg>
               </div>
               <div>
-                <p class="font-semibold text-gray-900">{{ formatDate(match.match_time) }}</p>
+                <p class="text-sm text-gray-600">見面時間（台灣時間）</p>
+                <p class="font-semibold text-gray-900">{{ meetingTime }}</p>
                 <p v-if="match.is_buy_one_get_one" class="text-gray-600">名額：主揪加 1 位參加者</p>
-                <p v-else class="text-gray-500">目標人數: {{ match.activity?.target_count }} 人</p>
+                <p v-else-if="match.activity?.target_count" class="text-gray-600">目標人數 {{ match.activity.target_count }} 人</p>
               </div>
             </div>
           </div>
-        </div>
 
-        <!-- 開局者資訊 -->
-        <div class="card">
-          <h2 class="text-xl font-bold text-gray-900 mb-4">開局者資訊</h2>
-          <div class="flex items-center space-x-4">
-            <div class="relative">
-              <img
-                :src="match.organizer?.avatar_url || '/default-avatar.svg'"
-                @error="handleImageError"
-                :alt="match.organizer?.name"
-                class="h-16 w-16 rounded-2xl object-cover ring-4 ring-primary-50"
-              />
-              <div
-                class="absolute -bottom-1 -right-1 w-5 h-5 bg-green-500 rounded-full border-2 border-white"
-              ></div>
-            </div>
-            <div>
-              <p class="font-bold text-lg text-gray-900">{{ match.organizer?.name }}</p>
-              <p class="text-gray-500">{{ match.organizer?.email }}</p>
-            </div>
+          <div class="mt-6 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-4">
+            <a :href="lineShareUrl" target="_blank" rel="noopener noreferrer" class="btn-secondary">
+              分享到 LINE
+            </a>
+            <button type="button" class="btn-secondary" @click="copyMatchLink">複製連結</button>
+            <MatchReport v-if="authStore.isAuthenticated && match.dispute_partners?.length"
+              :key="`${match.id}-${authStore.user?.id}`" :match-id="match.id" :partners="match.dispute_partners" />
           </div>
         </div>
 
-        <MatchReport v-if="authStore.isAuthenticated && match.dispute_partners?.length"
-          :key="`${match.id}-${authStore.user?.id}`" :match-id="match.id" :partners="match.dispute_partners" />
+        <div v-if="authStore.isAuthenticated && match.organizer_name" class="card">
+          <h2 class="text-sm text-gray-600">開團者</h2>
+          <p class="font-semibold text-gray-900">{{ match.organizer_name }}</p>
+        </div>
 
         <section v-if="reviewPartners.length" id="match-reviews" ref="reviewSection" class="card scroll-mt-6"
           aria-labelledby="match-reviews-title" tabindex="-1">
@@ -141,7 +135,6 @@
           </div>
         </section>
 
-        <!-- 參與者列表 (如果是開局者或參與者) -->
         <div v-if="isOrganizer" class="card">
           <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 class="text-xl font-bold text-gray-900">參與者管理</h2>
@@ -233,9 +226,16 @@
         </div>
 
         <!-- 操作按鈕 -->
-        <div class="flex space-x-4">
+        <div class="flex flex-col gap-3 sm:flex-row">
+          <router-link
+            v-if="canJoin && !authStore.isAuthenticated"
+            :to="{ name: 'Login', query: { redirect: matchRoute?.path } }"
+            class="flex-1 btn-accent py-4 text-center text-lg"
+          >
+            登入後報名
+          </router-link>
           <button
-            v-if="canJoin"
+            v-else-if="canJoin"
             @click="joinMatch"
             :disabled="isJoining"
             class="flex-1 btn-accent py-4 text-lg"
@@ -251,14 +251,16 @@
             {{ applicationLabel }}
           </p>
 
-          <router-link to="/matches" class="flex-1 btn-secondary text-center py-4 text-lg">
-            返回配對列表
+          <router-link :to="authStore.isAuthenticated ? '/matches' : '/'" class="flex-1 btn-secondary text-center py-4 text-lg">
+            {{ authStore.isAuthenticated ? '返回配對列表' : '回首頁' }}
           </router-link>
         </div>
       </div>
       <div v-else-if="loadError" class="py-12 text-center" role="alert">
         <p class="mb-4 text-red-600">{{ loadError }}</p>
-        <router-link to="/matches" class="btn-secondary">返回配對列表</router-link>
+        <router-link :to="authStore.isAuthenticated ? '/matches' : '/'" class="btn-secondary">
+          {{ authStore.isAuthenticated ? '返回配對列表' : '回首頁' }}
+        </router-link>
       </div>
     </main>
     <dialog ref="completeDialog" aria-labelledby="match-status-title" aria-describedby="match-status-description"
@@ -279,17 +281,16 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { participationLabel } from '@/lib/participation';
 import { formatMeetingRegion, type ReviewPartner } from '@/lib/matches';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import ApiService, { ApiError } from '@/services/api';
 import { useToast } from 'vue-toastification';
-import { format } from 'date-fns';
-import { zhTW } from 'date-fns/locale';
 import Navigation from '@/components/Navigation.vue';
 import MatchReviewForm from '@/components/MatchReviewForm.vue';
 import MatchReport from '@/components/MatchReport.vue';
 
 const route = useRoute();
+const router = useRouter();
 const authStore = useAuthStore();
 const toast = useToast();
 
@@ -297,7 +298,7 @@ const match = ref<any>(null);
 const participants = ref<any[]>([]);
 const isLoading = ref(false);
 const loadError = ref('');
-let currentLoad = 0;
+let pendingLoad: AbortController | undefined;
 const isJoining = ref(false);
 const isReviewing = ref(false);
 const isCompleting = ref(false);
@@ -313,21 +314,48 @@ const isOrganizer = computed(() => {
 const canJoin = computed(() => !!match.value && !isOrganizer.value &&
   match.value.status === 'open' && !match.value.is_full && !match.value.participation_status &&
   Date.parse(match.value.match_time) > Date.now());
-
 const canComplete = computed(() => isOrganizer.value && match.value?.status === 'open' &&
   !isCompleting.value && !isReviewing.value);
+
+const canSeeMeeting = computed(() => authStore.isAuthenticated &&
+  (isOrganizer.value || match.value?.participation_status === 'approved'));
+const matchTitle = computed(() => match.value?.activity_title || match.value?.activity?.title || '未知活動');
+const meetingRegion = computed(() => formatMeetingRegion(match.value?.meeting_city, match.value?.meeting_district));
+const meetingName = computed(() => match.value?.meeting_name || match.value?.activity?.location?.name);
+const meetingAddress = computed(() => match.value?.meeting_address || match.value?.activity?.location?.address);
+const taipeiDateTime = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei', year: 'numeric', month: 'long', day: 'numeric',
+  weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+const meetingTime = computed(() => {
+  const timestamp = Date.parse(match.value?.match_time);
+  return Number.isFinite(timestamp) ? taipeiDateTime.format(timestamp) : '時間未設定';
+});
+const matchRoute = computed(() => match.value
+  ? router.resolve({ name: 'MatchDetails', params: { id: match.value.id } })
+  : null);
+const matchUrl = computed(() => matchRoute.value
+  ? new URL(matchRoute.value.href, window.location.origin).href
+  : '');
+const lineShareUrl = computed(() => {
+  const url = new URL('https://social-plugins.line.me/lineit/share');
+  url.searchParams.set('url', matchUrl.value);
+  url.searchParams.set('text', [matchTitle.value, `${meetingTime.value}（台灣時間）`, meetingRegion.value].join('\n'));
+  return url.href;
+});
+
+async function copyMatchLink() {
+  try {
+    await navigator.clipboard.writeText(matchUrl.value);
+    toast.success('已複製揪團連結');
+  } catch {
+    toast.error('無法複製連結，可從網址列複製');
+  }
+}
 
 const applicationLabel = computed(() =>
   participationLabel(match.value?.participation_status, match.value?.status)
 );
-
-// 格式化日期
-const formatDate = (date: string | number) => {
-  if (!date) return '未設定';
-  const d = new Date(date);
-  if (isNaN(d.getTime())) return '未設定';
-  return format(d, 'MM月dd日 HH:mm', { locale: zhTW });
-};
 
 // 處理圖片載入錯誤
 const handleImageError = (event: Event) => {
@@ -339,7 +367,10 @@ const handleImageError = (event: Event) => {
 async function loadMatchDetails(inBackground = false, focusReviews = false) {
   const matchId = Number(route.params.id);
   if (!route.params.id) return;
-  const request = ++currentLoad;
+  if (inBackground && pendingLoad && !pendingLoad.signal.aborted) return;
+  pendingLoad?.abort();
+  const request = new AbortController();
+  pendingLoad = request;
   if (!inBackground) {
     isLoading.value = true;
     loadError.value = '';
@@ -350,35 +381,43 @@ async function loadMatchDetails(inBackground = false, focusReviews = false) {
   try {
     if (!Number.isSafeInteger(matchId) || matchId < 1) throw new Error('無效的配對 ID');
 
-    const { data } = await ApiService.getMatchDetails(matchId);
-    if (request !== currentLoad) return;
+    const { data } = await ApiService.getMatchDetails(matchId, request.signal);
+    if (request.signal.aborted) return;
     match.value = data.data;
 
     if (isOrganizer.value) {
-      const { data: roster } = await ApiService.getMatchParticipants(matchId);
-      if (request === currentLoad) participants.value = roster.data;
+      const { data: roster } = await ApiService.getMatchParticipants(matchId, request.signal);
+      if (!request.signal.aborted) participants.value = roster.data;
     }
   } catch (error) {
-    if (request !== currentLoad) return;
+    if (request.signal.aborted) return;
     if (inBackground) {
-      if (focusReviews) toast.error('暫時無法載入互評，請重新整理');
+      if (focusReviews && match.value?.status === 'completed') toast.error('暫時無法載入互評，請重新整理');
       return;
     }
     loadError.value = error instanceof Error ? error.message : '載入配對詳情失敗';
     if (match.value) toast.error(loadError.value);
   } finally {
-    if (request === currentLoad) {
+    if (pendingLoad === request) {
+      pendingLoad = undefined;
       isLoading.value = false;
-      if (focusReviews) {
+      if (focusReviews && !request.signal.aborted) {
         await nextTick();
-        if (request === currentLoad) reviewSection.value?.focus();
+        if (match.value?.id === matchId) reviewSection.value?.focus();
       }
     }
   }
 }
 
+function refreshOnReturn() {
+  if (document.visibilityState !== 'visible' ||
+      isLoading.value || isJoining.value || isReviewing.value || isCompleting.value) return;
+  void loadMatchDetails(Boolean(match.value));
+}
+
 const joinMatch = async () => {
-  if (isJoining.value || !canJoin.value) return;
+  if (isJoining.value || !canJoin.value || !authStore.isAuthenticated) return;
+  pendingLoad?.abort();
   isJoining.value = true;
   const currentMatch = match.value;
 
@@ -400,7 +439,7 @@ const joinMatch = async () => {
 const reviewParticipant = async (participantId: number, status: 'approved' | 'rejected' | 'withdrawn') => {
   if (!canComplete.value) return;
   if (status === 'withdrawn' && !window.confirm('確定撤回這筆報名？報名紀錄會保留。')) return;
-  currentLoad++;
+  pendingLoad?.abort();
   isReviewing.value = true;
   const matchId = match.value.id;
 
@@ -429,7 +468,7 @@ async function completeMatch() {
   if (!canComplete.value) return;
   const matchId = match.value.id;
   isCompleting.value = true;
-  currentLoad++;
+  pendingLoad?.abort();
   try {
     await ApiService.completeMatch(matchId);
     if (match.value?.id === matchId) {
@@ -447,28 +486,25 @@ async function completeMatch() {
   }
 }
 
-async function refreshReviews() {
-  await loadMatchDetails(true);
-}
-
-function refreshOnReturn() {
-  if (document.visibilityState !== 'visible' || isLoading.value || isCompleting.value ||
-      isJoining.value || isReviewing.value) return;
-  if (isOrganizer.value || match.value?.participation_status === 'approved') void refreshReviews();
-}
-
 watch(() => [route.params.id, authStore.user?.id], () => {
   if (completeDialog.value?.open) completeDialog.value.close();
   void loadMatchDetails(false, route.hash === '#match-reviews');
 }, { immediate: true });
 
+async function refreshReviews() {
+  pendingLoad?.abort();
+  await loadMatchDetails(true);
+}
+
 onMounted(() => {
   document.addEventListener('visibilitychange', refreshOnReturn);
   window.addEventListener('focus', refreshOnReturn);
+  window.addEventListener('pageshow', refreshOnReturn);
 });
 onUnmounted(() => {
-  currentLoad++;
+  pendingLoad?.abort();
   document.removeEventListener('visibilitychange', refreshOnReturn);
   window.removeEventListener('focus', refreshOnReturn);
+  window.removeEventListener('pageshow', refreshOnReturn);
 });
 </script>

@@ -247,6 +247,14 @@ describe('Coffee match workflow', () => {
     expect(match).toMatchObject(taipeiRegion);
     const path = '/matches/' + match.id;
 
+    const preview = await request(path);
+    expect(preview.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await preview.json()).toMatchObject({ data: {
+      ...taipeiRegion, match_time: match.match_time,
+      activity: { title: '咖啡買一送一' }, meeting_name: null, meeting_address: null,
+    } });
+    expect((await request(path + '/join', undefined, 'POST')).status).toBe(401);
+
     const joins = await Promise.all([
       request(path + '/join', applicant, 'POST'), request(path + '/join', applicant, 'POST'),
     ]);
@@ -504,6 +512,36 @@ describe('Coffee match workflow', () => {
     }
     expect(await env.DB.prepare(`SELECT count(*) AS total FROM matches m
       LEFT JOIN activities a ON a.id = m.activity_id WHERE a.id IS NULL`).first('total')).toBe(0);
+  });
+
+  it('only exposes the region for a legacy match before approval, including on match lists', async () => {
+    const venue = { name: '舊配對測試集合點', address: '１０００４１ 台北市 中正區北平西路3號' };
+    await env.DB.prepare('UPDATE locations SET name = ?, address = ? WHERE id = 1')
+      .bind(venue.name, venue.address).run();
+    await env.DB.prepare(`INSERT INTO match_participants (match_id, user_id, status, joined_at)
+      VALUES (2, 2, 'pending', '2026-01-01')`).run();
+
+    const preview = await (await request('/matches/2')).json();
+    expect(preview).toMatchObject({ data: {
+      ...taipeiRegion, location_name: null, location_address: null,
+      location_id: null, location_latitude: null, location_longitude: null,
+    } });
+    for (const response of [
+      preview,
+      await (await request('/matches/2', applicant)).json(),
+      await (await request('/matches')).json(),
+      await (await request('/user/matches?status=all', applicant)).json<{ data: { id: number }[] }>()
+        .then(({ data }) => data.find((item) => item.id === 2)),
+    ]) {
+      expect(response).toBeDefined();
+      expect(JSON.stringify(response)).not.toContain(venue.name);
+      expect(JSON.stringify(response)).not.toContain(venue.address);
+    }
+    for (const [id, token] of [[1, applicant], [2, organizer]] as const) {
+      expect(await (await request('/matches/' + id, token)).json()).toMatchObject({
+        data: { ...taipeiRegion, activity: { location: venue } },
+      });
+    }
   });
 
   it('filters and paginates by Taipei day and stable time/id, including only the current viewer’s status', async () => {

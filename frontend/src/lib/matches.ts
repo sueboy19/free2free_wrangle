@@ -62,5 +62,6 @@ export interface MeetingStore {
 }
 
 export function formatMeetingRegion(city?: string | null, district?: string | null) {
-  return city && district ? `${city} ${district}` : '地區未標記';
+  if (!city) return '地區未標記';
+  return district ? `${city} ${district}` : city;
 }

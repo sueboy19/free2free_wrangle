@@ -243,7 +243,7 @@
                       d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
                     />
                   </svg>
-                  {{ match.activity?.location?.name }}
+                  {{ match.activity?.location?.name || formatMeetingRegion(match.meeting_city, match.meeting_district) }}
                 </div>
               </div>
               <router-link
@@ -263,7 +263,7 @@
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue';
 import { useAuthStore } from '@/stores/auth';
-import type { Match } from '@/lib/matches';
+import { formatMeetingRegion, type Match } from '@/lib/matches';
 import { groupRecurringActivities } from '@/lib/recurringActivities';
 import { format } from 'date-fns';
 import { zhTW } from 'date-fns/locale';

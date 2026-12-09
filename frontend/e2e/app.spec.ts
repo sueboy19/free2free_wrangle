@@ -20,6 +20,96 @@ test('登入頁不提供 Instagram 登入', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Instagram/i })).toHaveCount(0);
 });
 
+test('LINE 揪團連結可讓訪客看優惠，登入回同一團，核准後才看詳細地點', async ({ page, baseURL }) => {
+  const path = '/matches/951';
+  const title = '全家拿鐵第二杯 10 元';
+  const venue = '測試集合門市';
+  const address = '臺北市中正區測試路 18 號';
+  let status: 'pending' | 'approved' | 'withdrawn' | null = null;
+  let applications = 0;
+
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text: string) => { sessionStorage.setItem('copied-link', text); } },
+    });
+  });
+
+  await page.route((url) => url.pathname.endsWith(path), (route) => {
+    if (route.request().isNavigationRequest()) return route.continue();
+    const signedIn = route.request().headers().authorization === 'Bearer share-test-token';
+    const showVenue = signedIn && status === 'approved';
+    return route.fulfill({ json: { data: {
+      id: 951, organizer_id: 1, match_time: '2099-05-08T04:20:00.000Z', status: 'open',
+      is_buy_one_get_one: true, is_full: status === 'approved',
+      activity: { title, description: '同品項兩杯，現場平分。', target_count: 2 },
+      meeting_city: '臺北市', meeting_district: '中正區',
+      meeting_name: showVenue ? venue : null, meeting_address: showVenue ? address : null,
+      participation_status: signedIn ? status : null,
+    } } });
+  });
+  await page.route('**' + path + '/join', (route) => {
+    expect(route.request().headers().authorization).toBe('Bearer share-test-token');
+    applications++;
+    status = 'pending';
+    return route.fulfill({ json: { data: { status } } });
+  });
+  await page.route('**/auth/google', (route) => route.fulfill({
+    contentType: 'text/html',
+    body: `<script>location.replace(${JSON.stringify(baseURL + '/auth/callback?code=share-test')})</script>`,
+  }));
+  await page.route('**/auth/exchange-code', (route) => route.fulfill({ json: {
+    access_token: 'share-test-token', refresh_token: 'share-test-refresh',
+    user: { id: 2, name: '參加者', social_id: 'share-test', social_provider: 'google', email: 'share@example.test' },
+  } }));
+
+  await page.goto(path + '?from=line');
+  await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  await expect(page.getByText('同品項兩杯，現場平分。')).toBeVisible();
+  await expect(page.getByText(/5月8日.*12:20/)).toBeVisible();
+  await expect(page.getByText('臺北市 中正區', { exact: true })).toBeVisible();
+  await expect(page.getByText('名額：主揪加 1 位參加者')).toBeVisible();
+  await expect(page.getByText(venue)).toHaveCount(0);
+  await expect(page.getByText(address)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '取消揪團' })).toHaveCount(0);
+  const href = await page.getByRole('link', { name: '分享到 LINE' }).getAttribute('href');
+  const share = new URL(href!);
+  expect(share.origin + share.pathname).toBe('https://social-plugins.line.me/lineit/share');
+  expect(share.searchParams.get('url')).toBe(new URL(path, baseURL).href);
+  expect(share.searchParams.get('text')).toContain(title);
+  expect(share.searchParams.get('text')).not.toContain(address);
+  await page.getByRole('button', { name: '複製連結' }).click();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('copied-link')))
+    .toBe(new URL(path, baseURL).href);
+
+  await page.getByRole('link', { name: '登入後報名' }).click();
+  await expect(page).toHaveURL(/\/login\?redirect=/);
+  expect(new URL(page.url()).searchParams.get('redirect')).toBe(path);
+  await page.getByRole('button', { name: /Google/ }).click();
+  await expect(page).toHaveURL(new URL(path, baseURL).href);
+  expect(applications).toBe(0);
+  await page.getByRole('button', { name: '參與配對' }).click();
+  await expect(page.getByRole('status')).toHaveText('待審核');
+  await expect(page.getByText(address)).toHaveCount(0);
+
+  status = 'approved';
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(page.getByRole('status')).toHaveText('已接受');
+  await expect(page.getByText('已額滿', { exact: true })).toBeVisible();
+  await expect(page.getByText(venue, { exact: true })).toBeVisible();
+  await expect(page.getByText(address, { exact: true })).toBeVisible();
+  const approvedShare = await page.getByRole('link', { name: '分享到 LINE' }).getAttribute('href');
+  expect(approvedShare).toBe(href);
+  await expect(page.getByRole('button', { name: '撤回報名', exact: true })).toHaveCount(0);
+  status = 'withdrawn';
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('status')).toHaveText('已撤回');
+  await expect(page.getByText(address)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '參與配對' })).toHaveCount(0);
+});
+
 test('只有主揪能撤回報名並保留名單', async ({ page }) => {
   const path = '/matches/953';
   let applicationStatus = 'approved';

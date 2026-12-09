@@ -5,7 +5,7 @@ import { BUY_ONE_GET_ONE_SQL, MATCH_IS_FULL_SQL } from '../lib/matchCapacity';
 import { getDisputePartners, getReviewPartners, reviewPartnersSql } from '../lib/matchReviews';
 import { nextDay, taipeiDayStart } from '../lib/dates';
 import { activePromotionSql, CURRENT_UTC, matchActivityField } from '../lib/promotions';
-import { normalizeRegionName, districtsForCity } from '../../shared/taiwanRegions';
+import { normalizeRegionName, districtsForCity, locationRegion } from '../../shared/taiwanRegions';
 import { isMeetingStoreBrand } from '../../shared/meetingStoreBrands';
 
 const router = new Hono<{ Bindings: Env }>();
@@ -13,6 +13,14 @@ const router = new Hono<{ Bindings: Env }>();
 // 硬上限：防止請求過多資料
 const MAX_MATCHES_PER_PAGE = 100;
 const MAX_MEETING_STORES = 10;
+
+function canSeeMeetingDetails(
+  viewerId: number | undefined,
+  match: { organizer_id?: unknown; participation_status?: unknown },
+) {
+  return (viewerId !== undefined && viewerId === match.organizer_id) ||
+    match.participation_status === 'approved';
+}
 
 router.get('/meeting-store-catalog', authMiddleware, async (c) => {
   const brand = c.req.query('brand');
@@ -203,13 +211,13 @@ router.get('/matches', optionalAuthMiddleware, async (c) => {
       metadata: match.metadata,
       promotion_starts_at: match.promotion_starts_at,
       promotion_ends_at: match.promotion_ends_at,
-      location: {
+      location: canSeeMeetingDetails(user?.id, match) ? {
         id: match.location_db_id,
         name: match.location_name,
         address: match.location_address,
         latitude: match.location_latitude,
         longitude: match.location_longitude,
-      },
+      } : undefined,
       created_by: match.created_by,
     },
     organizer: match.organizer_name
@@ -242,6 +250,8 @@ router.get('/user/matches', authMiddleware, async (c) => {
        m.organizer_id,
        m.match_time,
        m.status,
+       m.meeting_city,
+       m.meeting_district,
        a.id as activity_db_id,
        ${matchActivityField('title')},
        a.target_count,
@@ -287,6 +297,8 @@ router.get('/user/matches', authMiddleware, async (c) => {
     organizer_id: match.organizer_id,
     match_time: match.match_time,
     status: match.status,
+    meeting_city: match.meeting_city,
+    meeting_district: match.meeting_district,
     activity: {
       id: match.activity_db_id,
       title: match.title,
@@ -296,13 +308,13 @@ router.get('/user/matches', authMiddleware, async (c) => {
       metadata: match.metadata,
       promotion_starts_at: match.promotion_starts_at,
       promotion_ends_at: match.promotion_ends_at,
-      location: {
+      location: canSeeMeetingDetails(user.id, match) ? {
         id: match.location_db_id,
         name: match.location_name,
         address: match.location_address,
         latitude: match.location_latitude,
         longitude: match.location_longitude,
-      },
+      } : undefined,
       created_by: match.created_by,
     },
     organizer: match.organizer_name
@@ -365,7 +377,7 @@ router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
   }
 
   // Flatten result to include nested activity object
-  const canSeeMeeting = user?.id === result.organizer_id || result.participation_status === 'approved';
+  const canSeeMeeting = canSeeMeetingDetails(user?.id, result);
   const reviewPartners = user && canSeeMeeting && result.status === 'completed'
     ? await getReviewPartners(c.env.DB, id, user.id)
     : [];
@@ -374,14 +386,18 @@ router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
       ? reviewPartners.map(({ id, name }) => ({ id, name }))
       : await getDisputePartners(c.env.DB, id, user.id))
     : [];
+  const legacyAddress = result.meeting_address ?? result.location_address;
+  const fallbackRegion = !result.meeting_city && typeof legacyAddress === 'string'
+    ? locationRegion(legacyAddress)
+    : null;
   const flattenedMatch = {
     participation_status: result.participation_status,
     review_partners: reviewPartners,
     dispute_partners: disputePartners,
     meeting_name: canSeeMeeting ? result.meeting_name : null,
     meeting_address: canSeeMeeting ? result.meeting_address : null,
-    meeting_city: result.meeting_city,
-    meeting_district: result.meeting_district,
+    meeting_city: result.meeting_city ?? fallbackRegion?.city ?? null,
+    meeting_district: result.meeting_district ?? fallbackRegion?.district ?? null,
     id: result.id,
     activity_id: result.activity_id,
     organizer_id: result.organizer_id,
@@ -390,11 +406,11 @@ router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
     is_buy_one_get_one: Boolean(result.is_buy_one_get_one),
     is_full: Boolean(result.is_full),
     target_count: result.target_count,
-    location_id: result.location_db_id,
-    location_name: result.location_name,
-    location_address: result.location_address,
-    location_latitude: result.location_latitude,
-    location_longitude: result.location_longitude,
+    location_id: canSeeMeeting ? result.location_db_id : null,
+    location_name: canSeeMeeting ? result.location_name : null,
+    location_address: canSeeMeeting ? result.location_address : null,
+    location_latitude: canSeeMeeting ? result.location_latitude : null,
+    location_longitude: canSeeMeeting ? result.location_longitude : null,
     created_by: result.created_by,
     organizer_name: result.organizer_name,
     activity: {
@@ -406,11 +422,11 @@ router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
       promotion_starts_at: result.promotion_starts_at,
       promotion_ends_at: result.promotion_ends_at,
       target_count: result.target_count,
-      location: {
+      location: canSeeMeeting ? {
         id: result.location_db_id,
         name: result.location_name,
         address: result.location_address,
-      },
+      } : undefined,
     },
   };
 

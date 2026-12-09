@@ -48,7 +48,7 @@ const routes = [
     path: '/matches/:id',
     name: 'MatchDetails',
     component: MatchDetails,
-    meta: { title: '配對詳情', requiresAuth: true },
+    meta: { title: '配對詳情' },
   },
   {
     path: '/my-matches',

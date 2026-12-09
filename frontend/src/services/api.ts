@@ -110,7 +110,11 @@ apiClient.interceptors.response.use(
       localStorage.removeItem('user');
       localStorage.removeItem('refresh_token');
       useToast().error('登入已過期，請重新登入');
-      window.location.assign('/login');
+      const { pathname } = window.location;
+      const redirect = /^\/matches\/\d+\/?$/.test(pathname)
+        ? '?' + new URLSearchParams({ redirect: pathname })
+        : '';
+      window.location.assign('/login' + redirect);
     }
     throw apiError;
   }
@@ -254,12 +258,12 @@ export class ApiService {
     return apiClient.get('/user/matches', { params: { status: 'all' } });
   }
 
-  static async getMatchDetails(id: number) {
-    return apiClient.get(`/matches/${id}`);
+  static async getMatchDetails(id: number, signal?: AbortSignal) {
+    return apiClient.get(`/matches/${id}`, { signal });
   }
 
-  static async getMatchParticipants(id: number) {
-    return apiClient.get(`/matches/${id}/participants`);
+  static async getMatchParticipants(id: number, signal?: AbortSignal) {
+    return apiClient.get(`/matches/${id}/participants`, { signal });
   }
 
   // 開局者功能

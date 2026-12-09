@@ -102,7 +102,7 @@
                       clip-rule="evenodd"
                     />
                   </svg>
-                  {{ match.activity?.location?.name }}
+                  {{ match.activity?.location?.name || formatMeetingRegion(match.meeting_city, match.meeting_district) }}
                 </div>
 
                 <div class="flex items-center text-sm text-gray-500 mb-2">
@@ -178,7 +178,7 @@
                       clip-rule="evenodd"
                     />
                   </svg>
-                  {{ match.activity?.location?.name }}
+                  {{ match.activity?.location?.name || formatMeetingRegion(match.meeting_city, match.meeting_district) }}
                 </div>
 
                 <div class="flex items-center text-sm text-gray-500 mb-2">
@@ -252,7 +252,7 @@
                       clip-rule="evenodd"
                     />
                   </svg>
-                  {{ match.activity?.location?.name }}
+                  {{ match.activity?.location?.name || formatMeetingRegion(match.meeting_city, match.meeting_district) }}
                 </div>
 
                 <div class="flex items-center text-sm text-gray-500 mb-2">
@@ -304,7 +304,7 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue';
 import { participationLabel } from '@/lib/participation';
-import type { Match } from '@/lib/matches';
+import { formatMeetingRegion, type Match } from '@/lib/matches';
 import { useAuthStore } from '@/stores/auth';
 import ApiService from '@/services/api';
 import { format } from 'date-fns';
