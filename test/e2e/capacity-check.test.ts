@@ -1,5 +1,5 @@
 /**
- * E2E 測試 2：配對容量驗證測試
+ * E2E 測試 2：揪團容量驗證測試
  *
  * 目的：驗證容量檢查邏輯
  *
@@ -17,7 +17,7 @@ let matchId: number;
 
 describe('E2E 測試 2：一般活動的報名驗證', () => {
   beforeAll(async () => {
-    // 1. Mock 登入開局者
+    // 1. Mock 登入主揪
     const organizerLogin = await mockLogin(TEST_USERS.organizer);
     organizerToken = organizerLogin.accessToken;
 
@@ -33,7 +33,7 @@ describe('E2E 測試 2：一般活動的報名驗證', () => {
     const participant3Login = await mockLogin(TEST_USERS.participant3);
     participant3Token = participant3Login.accessToken;
 
-    // 5. 創建配對
+    // 5. 創建揪團
     const match = await createMatch(organizerToken, {
       activity_id: 1,
       match_time: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
@@ -42,13 +42,13 @@ describe('E2E 測試 2：一般活動的報名驗證', () => {
   });
 
   it('一般活動可同時保留多筆待審核報名', async () => {
-    // 用戶 1 參與配對
+    // 用戶 1 參與揪團
     const user1Result = await joinMatch(participant1Token, matchId);
     expect(user1Result.ok).toBe(true);
     expect(user1Result.data).toBeDefined();
     expect(user1Result.data.status).toBe('pending');
 
-    // 用戶 2 參與配對
+    // 用戶 2 參與揪團
     const user2Result = await joinMatch(participant2Token, matchId);
     expect(user2Result.ok).toBe(true);
     expect(user2Result.data).toBeDefined();
@@ -61,15 +61,15 @@ describe('E2E 測試 2：一般活動的報名驗證', () => {
     expect(user3Result.data.status).toBe('pending');
   });
 
-  it('開局者不能參與自己的配對', async () => {
+  it('主揪不能參與自己的揪團', async () => {
     const result = await joinMatch(organizerToken, matchId);
 
     expect(result.ok).toBe(false);
-    expect(result.error).toContain('開局者不能參與自己的配對');
+    expect(result.error).toContain('主揪不能參與自己的揪團');
   });
 
-  it('同一用戶不能重複參與同一配對', async () => {
-    // 創建新配對進行測試
+  it('同一用戶不能重複參與同一揪團', async () => {
+    // 創建新揪團進行測試
     const match = await createMatch(organizerToken, {
       activity_id: 1,
       match_time: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
@@ -83,7 +83,7 @@ describe('E2E 測試 2：一般活動的報名驗證', () => {
     // 第二次參與應該失敗
     const secondResult = await joinMatch(participant1Token, newMatchId);
     expect(secondResult.ok).toBe(false);
-    expect(secondResult.error).toContain('您已經參與過此配對');
+    expect(secondResult.error).toContain('您已經參與過此揪團');
 
     // 暫時不清理測試數據
   });

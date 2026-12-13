@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 import {
   mockLogin,
@@ -12,6 +12,16 @@ import {
   expectPageTitle,
   closeToast,
 } from './helpers';
+
+// WebKit 無法用 route.fulfill 模擬 302，讓瀏覽器從模擬登入頁導回前端。
+async function mockGoogleRedirect(page: Page, baseURL: string | undefined, code: string) {
+  const callback = new URL('/auth/callback', baseURL);
+  callback.searchParams.set('code', code);
+  await page.route('**/auth/google', route => route.fulfill({
+    contentType: 'text/html',
+    body: `<script>location.replace(${JSON.stringify(callback.href)})</script>`,
+  }));
+}
 
 test('登入頁不提供 Instagram 登入', async ({ page }) => {
   await page.goto('/login');
@@ -95,10 +105,7 @@ test('LINE 揪團連結可讓訪客看優惠，登入回同一團，核准後才
     status = 'pending';
     return route.fulfill({ json: { data: { status } } });
   });
-  await page.route('**/auth/google', (route) => route.fulfill({
-    contentType: 'text/html',
-    body: `<script>location.replace(${JSON.stringify(baseURL + '/auth/callback?code=share-test')})</script>`,
-  }));
+  await mockGoogleRedirect(page, baseURL, 'share-test');
   await page.route('**/auth/exchange-code', (route) => route.fulfill({ json: {
     access_token: 'share-test-token', refresh_token: 'share-test-refresh',
     user: { id: 2, name: '參加者', social_id: 'share-test', social_provider: 'google', email: 'share@example.test' },
@@ -915,9 +922,7 @@ test('訪客可重試載入優惠，OAuth 登入後回到原優惠開團', async
       ? route.fulfill({ status: 503, json: { error: '優惠暫時無法載入', code: 'UPSTREAM_ERROR' } })
       : route.fulfill({ json: { data: [offer, undated, recurring, anotherRecurring] } });
   });
-  await page.route('**/auth/google', (route) => route.fulfill({
-    status: 302, headers: { location: baseURL + '/auth/callback?code=test-code' },
-  }));
+  await mockGoogleRedirect(page, baseURL, 'test-code');
   await page.route('**/auth/exchange-code', (route) => route.fulfill({
     json: {
       access_token: 'test-token', refresh_token: 'test-refresh', user: {
@@ -1005,9 +1010,7 @@ test('建立揪團按品牌分組，並預選首頁最新的週期優惠', async
       ] },
     });
   });
-  await page.route('**/auth/google', (route) => route.fulfill({
-    status: 302, headers: { location: baseURL + '/auth/callback?code=test-code' },
-  }));
+  await mockGoogleRedirect(page, baseURL, 'test-code');
   await page.route('**/auth/exchange-code', (route) => route.fulfill({
     json: { access_token: 'test-token', refresh_token: 'test-refresh', user: { id: 1, name: '測試用戶' } },
   }));
@@ -1763,7 +1766,9 @@ test.describe('表單驗證測試', () => {
     const submit = page.getByRole('button', { name: '發起揪團' });
     await expect(submit).toBeDisabled();
 
-    await activity.selectOption({ label: '跑步團 - 新北板橋' });
+    const running = activity.locator('option').filter({ hasText: /跑步團.*新北板橋/ });
+    await expect(running).toHaveCount(1);
+    await activity.selectOption(await running.evaluate((option: HTMLOptionElement) => option.value));
     await submit.click();
     expect(await page.getByLabel('揪團時間').evaluate((input: HTMLInputElement) =>
       input.validity.valueMissing)).toBe(true);

@@ -23,7 +23,7 @@ let participant2UserId: number;
 
 describe('E2E 測試 3：審核驗證測試', () => {
   beforeAll(async () => {
-    // 1. Mock 登入開局者
+    // 1. Mock 登入主揪
     const organizerLogin = await mockLogin(TEST_USERS.organizer);
     organizerToken = organizerLogin.accessToken;
 
@@ -38,8 +38,8 @@ describe('E2E 測試 3：審核驗證測試', () => {
     participant2UserId = participant2Login.user.id;
   });
 
-  it('開局者可以批准參與者', async () => {
-    // 創建自己的配對
+  it('主揪可以批准參與者', async () => {
+    // 創建自己的揪團
     const match = await createMatch(organizerToken, {
       activity_id: 1,
       match_time: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
@@ -67,8 +67,8 @@ describe('E2E 測試 3：審核驗證測試', () => {
     await setupTestData.cleanMatchData(matchId);
   });
 
-  it('開局者可以拒絕參與者', async () => {
-    // 創建自己的配對
+  it('主揪可以拒絕參與者', async () => {
+    // 創建自己的揪團
     const match = await createMatch(organizerToken, {
       activity_id: 1,
       match_time: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
@@ -96,8 +96,8 @@ describe('E2E 測試 3：審核驗證測試', () => {
     await setupTestData.cleanMatchData(matchId);
   });
 
-  it('不能審核已完成的配對', async () => {
-    // 創建自己的配對
+  it('不能審核已完成的揪團', async () => {
+    // 創建自己的揪團
     const match = await createMatch(organizerToken, {
       activity_id: 1,
       match_time: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
@@ -107,7 +107,7 @@ describe('E2E 測試 3：審核驗證測試', () => {
     // 參與者加入
     await joinMatch(participant1Token, matchId);
 
-    // 先完成配對
+    // 先完成揪團
     await closeMatch(organizerToken, matchId, 'completed');
 
     // 嘗試審核
@@ -119,13 +119,13 @@ describe('E2E 測試 3：審核驗證測試', () => {
     );
 
     expect(reviewResult.ok).toBe(false);
-    expect(reviewResult.error).toContain('配對已關閉或已完成，無法變更報名狀態');
+    expect(reviewResult.error).toContain('揪團已關閉或已完成，無法變更報名狀態');
 
     await setupTestData.cleanMatchData(matchId);
   });
 
-  it('不能審核已取消的配對', async () => {
-    // 創建自己的配對
+  it('不能審核已取消的揪團', async () => {
+    // 創建自己的揪團
     const match = await createMatch(organizerToken, {
       activity_id: 1,
       match_time: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
@@ -135,7 +135,7 @@ describe('E2E 測試 3：審核驗證測試', () => {
     // 參與者加入
     await joinMatch(participant1Token, matchId);
 
-    // 先取消配對
+    // 先取消揪團
     await closeMatch(organizerToken, matchId, 'cancelled');
 
     // 嘗試審核
@@ -147,13 +147,13 @@ describe('E2E 測試 3：審核驗證測試', () => {
     );
 
     expect(reviewResult.ok).toBe(false);
-    expect(reviewResult.error).toContain('配對已關閉或已完成，無法變更報名狀態');
+    expect(reviewResult.error).toContain('揪團已關閉或已完成，無法變更報名狀態');
 
     await setupTestData.cleanMatchData(matchId);
   });
 
   it('參與者不能審核其他參與者', async () => {
-    // 創建自己的配對
+    // 創建自己的揪團
     const match = await createMatch(organizerToken, {
       activity_id: 1,
       match_time: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
@@ -172,13 +172,13 @@ describe('E2E 測試 3：審核驗證測試', () => {
     );
 
     expect(result.ok).toBe(false);
-    expect(result.error).toContain('只有開局者才能執行此操作');
+    expect(result.error).toContain('只有主揪才能執行此操作');
 
     await setupTestData.cleanMatchData(matchId);
   });
 
   it('不能審核不存在的參與者', async () => {
-    // 創建自己的配對
+    // 創建自己的揪團
     const match = await createMatch(organizerToken, {
       activity_id: 1,
       match_time: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
@@ -198,7 +198,7 @@ describe('E2E 測試 3：審核驗證測試', () => {
   });
 
   it('不能使用無效的審核狀態', async () => {
-    // 創建自己的配對
+    // 創建自己的揪團
     const match = await createMatch(organizerToken, {
       activity_id: 1,
       match_time: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),

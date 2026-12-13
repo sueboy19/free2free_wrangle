@@ -35,10 +35,10 @@ PRAGMA foreign_keys = ON;
 INSERT INTO admins (username, email) VALUES ('admin', 'admin@free2free.com');
 
 -- Users（統一使用 mock_user_1 和 mock_user_2）
--- Mock User A（開局者）：test_user_1
+-- Mock User A（主揪）：test_user_1
 -- Mock User B（參與者）：test_user_2
 INSERT INTO users (social_id, social_provider, name, email, avatar_url, is_admin) VALUES
-  ('test_user_1', 'facebook', '測試用戶 A (開局者)', 'test_user_1@example.com', 'https://example.com/avatar1.jpg', 0),
+  ('test_user_1', 'facebook', '測試用戶 A (主揪)', 'test_user_1@example.com', 'https://example.com/avatar1.jpg', 0),
   ('test_user_2', 'facebook', '測試用戶 B (參與者)', 'test_user_2@example.com', 'https://example.com/avatar2.jpg', 0),
   ('test_user_3', 'facebook', '測試用戶 C', 'test_user_3@example.com', 'https://example.com/avatar3.jpg', 0);
 

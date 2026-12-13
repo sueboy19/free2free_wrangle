@@ -13,14 +13,14 @@ import type { Env } from '../../src/types';
  *
  * ⚠️ 重要：這些 social_id 必須與 reset-test-data.sql 中的用戶一致
  *
- * - test_user_1: 測試用戶 A (開局者)
+ * - test_user_1: 測試用戶 A (主揪)
  * - test_user_2: 測試用戶 B (參與者)
  * - test_user_3: 測試用戶 C (額外參與者)
  */
 export const TEST_USERS = {
   organizer: {
     id: 'test_user_1',
-    name: '測試用戶 A (開局者)',
+    name: '測試用戶 A (主揪)',
     email: 'test_user_1@example.com',
   },
   participant1: {
