@@ -58,14 +58,7 @@ npm run dev
 
 ### 6. 運行測試
 
-**注意：本專案有兩種 E2E 測試，請勿混淆：**
-
-- **後端 E2E 測試** (`npm run test:e2e`) - 測試 API，需手動執行 `db:reset`
-- **Frontend E2E 測試** (`npm run e2e`) - 測試前端 UI，自動執行 `db:reset`
-```
-npm run e2e -- --project=chromium
-npm run e2e -- --project=mobile
-```
+在專案根目錄執行 `npm run e2e`，依序測試 API、桌面版及手機版。腳本會自動啟動服務並為每組測試建立獨立的本機 D1。
 
 詳細說明請參考 [E2E 測試](#e2e-測試) 區塊。
 
@@ -78,7 +71,7 @@ npm run test
 # 運行特定類型的測試
 npm run test:unit
 npm run test:integration
-npm run test:e2e  # ⚠️ 需先執行 npm run db:reset
+npm run test:e2e  # 只跑隔離的 API E2E
 
 # 查看測試覆蓋率
 npm run test:coverage
@@ -757,84 +750,23 @@ test/              # 測試檔案
 
 ## E2E 測試
 
-本專案有**兩種不同的 E2E 測試**，請根據需求選擇：
-
----
-
-### 📦 後端 E2E 測試（Backend API 測試）
-
-測試後端 API 的業務邏輯和正確性。
-
-**⚠️ 重要：需要手動重置資料庫**
+在專案根目錄執行完整套件。
 
 ```bash
-# 1. 先重置資料庫
-npm run db:reset
-
-# 2. 再運行測試
-npm run test:e2e
+npm run e2e
 ```
 
-**或一行指令完成：**
+第一次使用時，先依照[安裝步驟](frontend/e2e/QUICKSTART.md)安裝三個目錄的相依套件及 Playwright 瀏覽器。測試無需先啟動開發服務、登入 Cloudflare 或清空資料庫。
 
-```bash
-npm run db:reset && npm run test:e2e
-```
+| 測試組別 | 目前項數 | 單獨執行 |
+| --- | ---: | --- |
+| [API（Vitest）](test/e2e/README.md) | 16 | `npm run test:e2e` |
+| 桌面版（Chromium） | 41 | `npm run e2e -- --project=chromium` |
+| 手機版（WebKit 模擬 iPhone 13） | 41 | `npm run e2e -- --project=mobile` |
 
-**測試範圍：**
+每組使用隨機的本機連接埠、獨立的 Wrangler 設定及 D1 資料夾。腳本依序套用 `migrations/` 中的 SQL，再將 `scripts/reset-test-data.sql` 載入新建的暫存 D1。測試結束或失敗時，腳本會關閉服務並清除該組暫存資料。既有開發資料庫與正式資料庫都不會用於這些測試。
 
-- 配對流程
-- 競態條件
-- 審核驗證
-- 權限檢查
-
-**詳細說明：** [test/e2e/README.md](./test/e2e/README.md)
-
----
-
-### 🌐 Frontend E2E 測試（瀏覽器端測試）
-
-使用 Playwright 測試前端應用實際操作流程。
-
-**✅ 自動重置資料庫**
-
-```bash
-# 運行桌面版測試（Chromium）
-npm run e2e -- --project=chromium
-
-# 運行移動版測試（Mobile）
-npm run e2e -- --project=mobile
-```
-
-**⚠️ 重要說明：**
-
-- ✅ 自動執行 `db:reset`（每次測試前重置資料庫）
-- 🚫 chromium 和 mobile 必須**分開執行**（同時執行會超時）
-
-**其他指令：**
-
-```bash
-npm run e2e:headed -- --project=chromium  # 有視窗執行
-npm run e2e:debug -- --project=chromium    # 調試模式
-npm run e2e:ui                             # UI 模式（交互式）
-npm run e2e:report                         # 查看測試報告
-npm run e2e:install                        # 安裝 Playwright 瀏覽器
-```
-
-**詳細說明：** [frontend/e2e/QUICKSTART.md](./frontend/e2e/QUICKSTART.md)
-
----
-
-### 📊 測試對比表
-
-| 項目              | 後端 E2E 測試       | Frontend E2E 測試 |
-| ----------------- | ------------------- | ----------------- |
-| **指令**          | `npm run test:e2e`  | `npm run e2e`     |
-| **自動 db:reset** | ❌ 需要             | ✅ 自動           |
-| **測試對象**      | API 業務邏輯        | 前端 UI 流程      |
-| **執行環境**      | vitest-pool-workers | Playwright 瀏覽器 |
-| **測試平台**      | 後端 Worker         | Chromium / Mobile |
-| **適用場景**      | 驗證 API 正確性     | 驗證用戶操作流程  |
+完整執行時，任一組失敗就會停止並回傳非零狀態。全部通過會顯示實際通過總數，目前為 `E2E: 98 passed`。查看[瀏覽器報告與除錯方式](frontend/e2e/QUICKSTART.md)。
 
 ## API 文檔
 

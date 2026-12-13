@@ -45,7 +45,9 @@ export const TEST_USERS = {
   },
 };
 
-const BASE_URL = 'http://localhost:8787';
+const port = Number(process.env.E2E_API_PORT ?? 8787);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid E2E API port');
+export const BASE_URL = 'http://127.0.0.1:' + port;
 
 /**
  * 從 token 中解析 user_id

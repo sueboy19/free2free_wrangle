@@ -1,16 +1,30 @@
 import { defineConfig, devices } from '@playwright/test';
 import type { PlaywrightTestConfig } from '@playwright/test';
 
+const suite = process.env.E2E_SUITE;
+const baseURL = process.env.BASE_URL || 'http://localhost:3000';
+
 /**
  * Playwright E2E 測試配置
  */
 const config: PlaywrightTestConfig = defineConfig({
   testDir: './',
+  webServer: suite
+    ? {
+        command:
+          'node node_modules/vite/bin/vite.js --host 127.0.0.1 --strictPort --port ' +
+          new URL(baseURL).port,
+        cwd: __dirname + '/..',
+        url: baseURL,
+        reuseExistingServer: false,
+      }
+    : undefined,
+  outputDir: suite ? 'test-results/' + suite : 'test-results',
   testMatch: /\.spec\.ts$/,
 
   // 測試環境配置
   use: {
-    baseURL: process.env.BASE_URL || 'http://localhost:3000',
+    baseURL,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
@@ -31,9 +45,12 @@ const config: PlaywrightTestConfig = defineConfig({
 
   // 報告器配置
   reporter: [
-    ['html', { outputFolder: 'playwright-report', open: 'never' }],
+    [
+      'html',
+      { outputFolder: suite ? 'playwright-report/' + suite : 'playwright-report', open: 'never' },
+    ],
     ['list'],
-    ['json', { outputFile: 'test-results.json' }],
+    ['json', { outputFile: suite ? 'test-results/' + suite + '.json' : 'test-results.json' }],
   ],
 
   // 並行配置

@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  BASE_URL,
   TEST_USERS,
   mockLogin,
   createMatch,
@@ -38,7 +39,7 @@ describe('主揪與參加者互評 API', () => {
       expect(approval.ok).toBe(true);
       await run(match.id);
     } finally {
-      const cleanup = await fetch(`http://localhost:8787/matches/${match.id}`, {
+      const cleanup = await fetch(`${BASE_URL}/matches/${match.id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${host.accessToken}` },
       });
