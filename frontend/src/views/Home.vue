@@ -10,12 +10,13 @@
           找個夥伴，一起喝咖啡
         </h1>
         <p class="mt-3 max-w-md text-sm leading-relaxed text-gray-700 sm:text-base">
-          瀏覽便利商店咖啡優惠，選好一筆再登入開團。
+          瀏覽便利商店咖啡優惠，或先看看附近有哪些揪團。
         </p>
         <a href="#coffee-offers"
           class="mt-5 inline-flex min-h-11 items-center rounded-full bg-amber-800 px-5 text-sm font-semibold text-white hover:bg-amber-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800">
           看咖啡優惠
         </a>
+        <router-link to="/matches" class="ml-3 inline-flex min-h-11 items-center text-sm font-semibold text-amber-900 underline underline-offset-4">瀏覽揪團</router-link>
       </section>
       <h1 v-else class="mb-5 text-2xl font-bold text-gray-900 sm:text-3xl">
         歡迎回來，<span class="text-gradient">{{ authStore.user?.name }}</span>！
@@ -60,7 +61,7 @@
               :aria-describedby="`offer-title-${promo.id}`"
               class="mt-auto flex min-h-11 w-full items-center justify-center rounded-xl bg-amber-800 px-3 text-center text-sm font-semibold text-white hover:bg-amber-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800"
             >
-              {{ authStore.isAuthenticated ? '用這個優惠開團' : '登入後用這個優惠開團' }}
+              {{ authStore.isAuthenticated ? '用這個優惠揪團' : '登入後用這個優惠揪團' }}
             </router-link>
           </article>
         </div>
@@ -87,8 +88,8 @@
                 />
               </svg>
             </div>
-            <h3 class="text-xl font-bold text-gray-900 mb-2">瀏覽配對</h3>
-            <p class="text-gray-500 mb-6">查看可參與的配對機會，找到志同道合的夥伴</p>
+            <h3 class="text-xl font-bold text-gray-900 mb-2">瀏覽揪團</h3>
+            <p class="text-gray-500 mb-6">依地區和日期尋找合適的揪團</p>
             <router-link to="/matches" class="btn-primary w-full text-center block">
               立即瀏覽
             </router-link>
@@ -107,10 +108,10 @@
                 />
               </svg>
             </div>
-            <h3 class="text-xl font-bold text-gray-900 mb-2">創建配對</h3>
-            <p class="text-gray-500 mb-6">發起一個新的配對活動，邀請他人一起參與</p>
+            <h3 class="text-xl font-bold text-gray-900 mb-2">發起揪團</h3>
+            <p class="text-gray-500 mb-6">發起一個新的揪團活動，邀請他人一起參與</p>
             <router-link to="/matches/create" class="btn-accent w-full text-center block">
-              創建配對
+              發起揪團
             </router-link>
           </div>
 
@@ -127,20 +128,20 @@
                 />
               </svg>
             </div>
-            <h3 class="text-xl font-bold text-gray-900 mb-2">我的配對</h3>
-            <p class="text-gray-500 mb-6">查看我參與的配對，管理我的活動記錄</p>
+            <h3 class="text-xl font-bold text-gray-900 mb-2">我的揪團</h3>
+            <p class="text-gray-500 mb-6">查看我參與的揪團，管理我的活動記錄</p>
             <router-link to="/my-matches" class="btn-primary w-full text-center block">
-              查看配對
+              查看揪團
             </router-link>
           </div>
         </div>
 
-        <!-- 今日配對預覽 -->
+        <!-- 今日揪團預覽 -->
         <div class="card-elevated">
           <div class="flex items-center justify-between mb-6">
             <div>
-              <h3 class="text-2xl font-bold text-gray-900">今日推薦配對</h3>
-              <p class="text-gray-500 mt-1">精選適合您的配對活動</p>
+              <h3 class="text-2xl font-bold text-gray-900">今日推薦揪團</h3>
+              <p class="text-gray-500 mt-1">精選適合您的揪團活動</p>
             </div>
             <router-link
               to="/matches"
@@ -181,9 +182,9 @@
                 />
               </svg>
             </div>
-            <p class="text-gray-500 text-lg">暫無可用的配對</p>
+            <p class="text-gray-500 text-lg">暫無可用的揪團</p>
             <router-link to="/matches/create" class="btn-primary mt-4 inline-block">
-              創建第一個配對
+              發起第一個揪團
             </router-link>
           </div>
 
@@ -331,7 +332,7 @@ onMounted(async () => {
       const { data } = await ApiService.getMatches({ limit: 6, exclude_unpublished_activity: true });
       featuredMatches.value = data.data;
     } catch (error) {
-      console.error('載入推薦配對失敗:', error);
+      console.error('載入推薦揪團失敗:', error);
     } finally {
       matchesLoading.value = false;
     }

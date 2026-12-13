@@ -7,11 +7,11 @@
     <main class="max-w-7xl mx-auto px-4 py-5 sm:px-6 sm:py-8 lg:px-8 page-enter-up">
       <!-- 頁面標題 -->
       <div class="mb-5 sm:mb-7">
-        <h1 class="text-3xl font-bold text-gray-900 mb-2">配對列表</h1>
+        <h1 class="text-3xl font-bold text-gray-900 mb-2">揪團列表</h1>
       </div>
 
       <!-- 搜尋和篩選 -->
-      <section aria-label="配對篩選"
+      <section aria-label="揪團篩選"
         class="mb-5 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
         <div class="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
           <div class="col-span-2 min-w-0 md:col-span-1">
@@ -49,7 +49,7 @@
         </div>
         <div class="mt-3 flex min-h-11 items-center justify-between gap-3">
           <p role="status" class="text-sm text-gray-600">
-            <span v-if="!isLoading && matches.length">已顯示 {{ matches.length }} 筆配對</span>
+            <span v-if="!isLoading && matches.length">已顯示 {{ matches.length }} 筆揪團</span>
           </p>
           <button v-if="hasFilters" type="button" @click="clearFilters"
             class="ml-auto inline-flex min-h-11 shrink-0 items-center rounded-lg px-3 text-sm font-semibold text-primary-800 hover:bg-primary-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-700">
@@ -61,10 +61,10 @@
       <!-- 載入狀態 -->
       <div v-if="isLoading" class="py-12 text-center" role="status">
         <div class="spinner h-12 w-12 mx-auto"></div>
-        <p class="text-gray-400 mt-4">載入配對中...</p>
+        <p class="text-gray-400 mt-4">載入揪團中...</p>
       </div>
 
-      <!-- 配對列表 -->
+      <!-- 揪團列表 -->
       <div v-else-if="!loadError && matches.length === 0" class="py-10 text-center sm:py-14">
         <div
           class="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-gray-100"
@@ -84,8 +84,8 @@
             />
           </svg>
         </div>
-        <p class="mb-4 text-lg text-gray-600" role="status">{{ hasFilters ? '沒有符合條件的配對' : '暫無可用的配對' }}</p>
-        <button v-if="hasFilters" type="button" class="btn-secondary" @click="clearFilters">查看全部配對</button>
+        <p class="mb-4 text-lg text-gray-600" role="status">{{ hasFilters ? '沒有符合條件的揪團' : '暫無可用的揪團' }}</p>
+        <button v-if="hasFilters" type="button" class="btn-secondary" @click="clearFilters">查看全部揪團</button>
         <router-link v-else to="/matches/create" class="btn-primary inline-flex items-center">
           <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path
@@ -95,7 +95,7 @@
               d="M12 4v16m8-8H4"
             />
           </svg>
-          創建第一個配對
+          發起第一個揪團
         </router-link>
       </div>
 
@@ -111,7 +111,7 @@
           ]"
           :style="{ animationDelay: `${index * 50}ms` }"
         >
-          <!-- 自己的配對標記 -->
+          <!-- 自己的揪團標記 -->
           <div v-if="isMyMatch(match)" class="flex items-center justify-between mb-3">
             <span class="badge badge-primary">
               <svg class="mr-1.5 w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
@@ -121,7 +121,7 @@
                   clip-rule="evenodd"
                 />
               </svg>
-              你的配對
+              你的揪團
             </span>
           </div>
 
@@ -205,7 +205,7 @@
                     />
                   </svg>
                 </div>
-                <span>開局者: {{ match.organizer?.name || '未知' }}</span>
+                <span>主揪: {{ match.organizer?.name || '未知' }}</span>
               </div>
             </div>
           </div>
@@ -223,13 +223,18 @@
             >
               查看詳情
             </router-link>
+            <router-link
+              v-if="!authStore.isAuthenticated && !match.is_full"
+              :to="joinLoginRoute(match.id)"
+              class="btn-primary flex-1 text-center text-sm"
+            >登入後報名</router-link>
             <button
-              v-if="!isMyMatch(match) && !match.participation_status && !match.is_full"
+              v-else-if="!isMyMatch(match) && !match.participation_status && !match.is_full"
               @click="joinMatch(match.id)"
               :disabled="joiningMatches.has(match.id)"
               class="flex-1 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white font-semibold py-2.5 rounded-xl text-sm transition-all duration-200 shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {{ joiningMatches.has(match.id) ? '加入中...' : '參與配對' }}
+              {{ joiningMatches.has(match.id) ? '加入中...' : '報名揪團' }}
             </button>
             <span v-else-if="match.is_full && !match.participation_status"
               class="flex-1 rounded-xl bg-gray-50 py-2.5 text-center text-sm font-medium text-gray-600">
@@ -258,7 +263,7 @@
       </div>
       <div v-else-if="nextCursor" class="mt-8 text-center">
         <button type="button" class="btn-secondary w-full disabled:cursor-wait disabled:opacity-60 sm:w-auto" :disabled="isLoadingMore" @click="loadPage(nextCursor)">
-          {{ isLoadingMore ? '載入中…' : '載入更多配對' }}
+          {{ isLoadingMore ? '載入中…' : '載入更多揪團' }}
         </button>
       </div>
     </main>
@@ -269,6 +274,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { participationLabel } from '@/lib/participation';
 import { formatMeetingRegion, type Match } from '@/lib/matches';
+import { joinLoginRoute } from '@/lib/loginRedirect';
 import { useAuthStore } from '@/stores/auth';
 import ApiService, { ApiError } from '@/services/api';
 import { useToast } from 'vue-toastification';
@@ -312,6 +318,7 @@ async function loadPage(cursor: string | null) {
   try {
     const { data } = await ApiService.getMatches({
       limit: 24,
+      exclude_unpublished_activity: true,
       q: keyword.value || undefined,
       meeting_city: selectedCity.value || undefined,
       meeting_district: selectedDistrict.value || undefined,
@@ -323,7 +330,7 @@ async function loadPage(cursor: string | null) {
     nextCursor.value = data.next_cursor ?? null;
   } catch (error) {
     if (!request.signal.aborted) {
-      loadError.value = error instanceof Error ? error.message : '載入配對失敗';
+      loadError.value = error instanceof Error ? error.message : '載入揪團失敗';
     }
   } finally {
     if (pendingRequest === request) {
@@ -342,14 +349,14 @@ async function joinMatch(matchId: number) {
     const response = await ApiService.joinMatch(matchId);
     const match = matches.value.find((item) => item.id === matchId);
     if (match) match.participation_status = response.data.data.status;
-    toast.success('已送出申請，等待主辦人審核');
+    toast.success('已送出申請，等待主揪審核');
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
       const match = matches.value.find((item) => item.id === matchId);
       if (match && error.participationStatus) match.participation_status = error.participationStatus;
       else await loadPage(null);
     }
-    toast.error(error instanceof Error ? error.message : '參與配對失敗，請重試');
+    toast.error(error instanceof Error ? error.message : '報名揪團失敗，請重試');
   } finally {
     joiningMatches.value.delete(matchId);
   }

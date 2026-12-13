@@ -7,8 +7,8 @@
     <main class="max-w-3xl mx-auto py-8 px-4 sm:px-6 lg:px-8 page-enter-up">
       <!-- 頁面標題 -->
       <div class="mb-8">
-        <h1 class="text-3xl font-bold text-gray-900 mb-2">創建配對</h1>
-        <p class="text-gray-500 text-lg">發起一個新的配對活動</p>
+        <h1 class="text-3xl font-bold text-gray-900 mb-2">發起揪團</h1>
+        <p class="text-gray-500 text-lg">發起一個新的揪團活動</p>
       </div>
 
       <!-- 創建表單 -->
@@ -75,9 +75,9 @@
             </template>
           </fieldset>
 
-          <!-- 配對時間 -->
+          <!-- 揪團時間 -->
           <div class="mb-6">
-            <label for="match-time" class="label">配對時間 *</label>
+            <label for="match-time" class="label">揪團時間 *</label>
             <input
               v-model="formData.match_time"
               id="match-time"
@@ -91,7 +91,7 @@
 
           <!-- 預覽 -->
           <div v-if="selectedActivity" class="mb-6 p-4 bg-gray-50 rounded-lg">
-            <h3 class="font-semibold text-gray-900 mb-2">配對預覽</h3>
+            <h3 class="font-semibold text-gray-900 mb-2">揪團預覽</h3>
             <div class="space-y-2 text-sm">
               <p class="flex items-center">
                 <span class="font-medium mr-2">活動：</span>
@@ -156,7 +156,7 @@
           <!-- 提交按鈕 -->
           <div class="flex space-x-4 pt-4">
             <button type="submit" :disabled="isSubmitting || isLoading || !selectedActivity" class="flex-1 btn-accent py-4 text-lg">
-              {{ isSubmitting ? '創建中...' : '創建配對' }}
+              {{ isSubmitting ? '發起中...' : '發起揪團' }}
             </button>
             <router-link to="/matches" class="flex-1 btn-secondary text-center py-4 text-lg">
               取消
@@ -281,7 +281,7 @@ const loadActivities = async () => {
       if (preselected) {
         formData.value.activity_id = String(preselected.id);
       } else {
-        errorMessage.value = '這項優惠目前無法開團，請選擇其他活動。';
+        errorMessage.value = '這項優惠目前無法發起揪團，請選擇其他活動。';
       }
     }
   } catch (error) {
@@ -293,7 +293,7 @@ const loadActivities = async () => {
   }
 };
 
-// 創建配對
+// 發起揪團
 const createMatch = async () => {
   if (isSubmitting.value) return;
 
@@ -311,7 +311,7 @@ const createMatch = async () => {
     const matchTime = new Date(formData.value.match_time);
     const now = new Date();
     if (!Number.isFinite(matchTime.getTime()) || matchTime <= now) {
-      errorMessage.value = '配對時間必須是未來時間';
+      errorMessage.value = '揪團時間必須是未來時間';
       return;
     }
 
@@ -328,12 +328,12 @@ const createMatch = async () => {
 
     const response = await ApiService.createMatch(matchData);
 
-    toast.success('配對創建成功！');
+    toast.success('已發起揪團！');
 
     await router.push('/matches/' + response.data.data.id);
   } catch (error) {
-    console.error('創建配對失敗:', error);
-    errorMessage.value = error instanceof Error ? error.message : '創建配對失敗，請重試';
+    console.error('發起揪團失敗:', error);
+    errorMessage.value = error instanceof Error ? error.message : '發起揪團失敗，請重試';
   } finally {
     isSubmitting.value = false;
   }

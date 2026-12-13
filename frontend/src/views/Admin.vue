@@ -8,7 +8,7 @@
       <!-- 頁面標題 -->
       <div class="mb-6">
         <h1 class="text-2xl font-bold text-gray-900">管理後台</h1>
-        <p class="text-gray-600">管理配對活動和地點資訊</p>
+        <p class="text-gray-600">管理揪團活動和地點資訊</p>
       </div>
 
       <!-- 標籤頁 -->
@@ -23,7 +23,7 @@
               'whitespace-nowrap py-2 px-1 border-b-2 font-medium text-sm',
             ]"
           >
-            配對活動管理
+            揪團活動管理
           </button>
           <button
             @click="activeTab = 'locations'"
@@ -63,10 +63,10 @@
         <p class="text-gray-500 mt-4">載入中...</p>
       </div>
 
-      <!-- 配對活動管理 -->
+      <!-- 揪團活動管理 -->
       <div v-if="activeTab === 'activities' && !isLoading">
         <div class="mb-4 flex justify-between items-center">
-          <h2 class="text-lg font-semibold">配對活動列表</h2>
+          <h2 class="text-lg font-semibold">揪團活動列表</h2>
           <div class="flex space-x-3">
             <button
               v-if="selectedActivityIds.length > 0"
@@ -95,7 +95,7 @@
 
         <!-- 新增活動表單 -->
         <div v-if="showActivityForm" class="card mb-6">
-          <h3 class="text-lg font-semibold mb-4">新增配對活動</h3>
+          <h3 class="text-lg font-semibold mb-4">新增揪團活動</h3>
           <form @submit.prevent="createActivity">
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
@@ -172,7 +172,7 @@
             </label>
           </div>
           <div v-if="activities.length === 0" class="text-center py-8">
-            <p class="text-gray-500">暫無配對活動</p>
+            <p class="text-gray-500">暫無揪團活動</p>
           </div>
           <p v-else-if="visibleActivityGroups.length === 0" class="py-8 text-center text-gray-500" role="status">沒有符合條件的活動</p>
           <div v-else class="overflow-x-auto">
@@ -695,7 +695,7 @@ async function toggleActivityPublication(activity: Activity) {
   if (changingPublication.value.has(activity.id)) return;
   const published = activity.unpublished_by_admin === 1;
   if (!published && !window.confirm(
-    `確定下架「${activity.title}」？下架後會從首頁和開團選單移除，原揪團連結及報名紀錄會保留。`,
+    `確定下架「${activity.title}」？下架後會從首頁和揪團選單移除，原揪團連結及報名紀錄會保留。`,
   )) return;
 
   changingPublication.value.add(activity.id);

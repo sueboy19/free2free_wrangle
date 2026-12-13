@@ -49,9 +49,9 @@ router.post('/reviews', authMiddleware, async (c) => {
      FROM matches m WHERE m.id = ?3`
   ).bind(reviewerId, reviewee_id, match_id).first<{ status: string; can_review: number; eligible_viewer: number }>();
 
-  if (!state) throw Errors.notFound('Match', '配對不存在');
-  if (state.status !== 'completed') throw Errors.conflict('只能評分已完成的配對');
-  if (!state.eligible_viewer) throw Errors.forbidden('您未參與此配對，無法評分');
+  if (!state) throw Errors.notFound('Match', '揪團不存在');
+  if (state.status !== 'completed') throw Errors.conflict('只能評分已完成的揪團');
+  if (!state.eligible_viewer) throw Errors.forbidden('您未參與此揪團，無法評分');
   if (!state.can_review) throw Errors.validation('只能在主揪與已核准的參加者之間互評');
   throw Errors.conflict('您已經評分過此用戶');
 });

@@ -24,7 +24,7 @@
             />
           </svg>
         </div>
-        <h2 class="text-3xl font-bold text-gray-900 mb-2">登入買一送一配對</h2>
+        <h2 class="text-3xl font-bold text-gray-900 mb-2">登入買一送一揪團</h2>
         <p class="text-gray-500">使用您的社交媒體帳號登入</p>
       </div>
     </div>
@@ -169,7 +169,7 @@
               >
               <span>Mock 登入</span>
             </div>
-            <div class="text-xs text-blue-600">開局者 (測試用戶 A)</div>
+            <div class="text-xs text-blue-600">主揪 (測試用戶 A)</div>
           </button>
 
           <button
@@ -202,7 +202,7 @@
 
           <div class="mt-6 text-center">
             <p class="text-sm text-gray-500 leading-relaxed">
-              登入後即可瀏覽配對機會、創建配對活動，並與其他用戶進行配對。
+              免登入即可瀏覽揪團。登入後就能報名或發起揪團。
             </p>
           </div>
         </div>
@@ -302,7 +302,7 @@ const loginWithProvider = async (provider: 'facebook' | 'google' | 'line') => {
   }
 };
 
-// Mock 登入方法 - 用戶 1 (開局者)
+// Mock 登入方法 - 用戶 1 (主揪)
 const mockLoginUser1 = async () => {
   try {
     isLoading.value = true;
@@ -310,7 +310,7 @@ const mockLoginUser1 = async () => {
 
     await authStore.mockLogin({
       id: 'test_user_1',
-      name: '測試用戶 A (開局者)',
+      name: '測試用戶 A (主揪)',
       email: 'test_user_1@example.com',
     });
 

@@ -11,7 +11,7 @@ export async function mockLogin(page, userType: 'organizer' | 'participant') {
   await page.goto('/login');
 
   const buttonText =
-    userType === 'organizer' ? 'Mock 登入 開局者 (測試用戶 A)' : 'Mock 登入 參與者 (測試用戶 B)';
+    userType === 'organizer' ? 'Mock 登入 主揪 (測試用戶 A)' : 'Mock 登入 參與者 (測試用戶 B)';
 
   await page.getByRole('button', { name: buttonText }).click();
   await page.waitForURL('/', { timeout: 5000 });
@@ -19,7 +19,7 @@ export async function mockLogin(page, userType: 'organizer' | 'participant') {
 
   // 確認登入成功
   const welcomeMessage = await page.getByRole('heading', { level: 1 }).textContent();
-  const userName = userType === 'organizer' ? '測試用戶 A (開局者)' : '測試用戶 B (參與者)';
+  const userName = userType === 'organizer' ? '測試用戶 A (主揪)' : '測試用戶 B (參與者)';
   return welcomeMessage?.includes(userName);
 }
 
@@ -53,10 +53,10 @@ export async function logout(page) {
 }
 
 /**
- * 創建配對
+ * 發起揪團
  * @param page Playwright Page 物件
  * @param activityName 活動名稱
- * @param date 配對日期 (格式: YYYY-MM-DDTHH:mm)
+ * @param date 揪團日期 (格式: YYYY-MM-DDTHH:mm)
  */
 export async function createMatch(page, activityName: string, date: string) {
   await page.goto('/matches/create');
@@ -101,15 +101,15 @@ export async function createMatch(page, activityName: string, date: string) {
   await page.waitForTimeout(500);
 
   // 提交表單
-  await page.getByRole('button', { name: '創建配對' }).click();
+  await page.getByRole('button', { name: '發起揪團' }).click();
   await page.waitForURL(/\/matches\/\d+$/);
   return true;
 }
 
 /**
- * 加入配對
+ * 加入揪團
  * @param page Playwright Page 物件
- * @param matchId 配對 ID
+ * @param matchId 揪團 ID
  */
 export async function joinMatch(page, matchId: string) {
   await page.goto(`/matches/${matchId}`);
@@ -123,17 +123,17 @@ export async function joinMatch(page, matchId: string) {
     return true;
   }
 
-  // 點擊"參與配對"按鈕
-  await page.getByRole('button', { name: '參與配對' }).click();
+  // 點擊"報名揪團"按鈕
+  await page.getByRole('button', { name: '報名揪團' }).click();
 
   await page.getByRole('status').filter({ hasText: /^待審核$/ }).waitFor({ state: 'visible' });
   return true;
 }
 
 /**
- * 檢查用戶在配對中的狀態
+ * 檢查用戶在揪團中的狀態
  * @param page Playwright Page 物件
- * @param matchId 配對 ID
+ * @param matchId 揪團 ID
  */
 export async function getUserMatchStatus(page, matchId: string): Promise<string> {
   await page.goto(`/matches/${matchId}`);
@@ -148,7 +148,7 @@ export async function getUserMatchStatus(page, matchId: string): Promise<string>
     return await statusSpan.textContent();
   }
 
-  // 如果沒有找到參與狀態，檢查配對的狀態
+  // 如果沒有找到參與狀態，檢查揪團的狀態
   const matchStatus = await page
     .locator('span')
     .filter({ hasText: /^(進行中|待審核|已取消|已完成)$/ })
@@ -157,16 +157,16 @@ export async function getUserMatchStatus(page, matchId: string): Promise<string>
 }
 
 /**
- * 檢查配對狀態
+ * 檢查揪團狀態
  * @param page Playwright Page 物件
- * @param matchId 配對 ID
+ * @param matchId 揪團 ID
  */
 export async function getMatchStatus(page, matchId: string): Promise<string> {
   return await getUserMatchStatus(page, matchId);
 }
 
 /**
- * 導航到我的配對頁面
+ * 導航到我的揪團頁面
  * @param page Playwright Page 物件
  * @param tab 'organizing' | 'participating' | 'history'
  */
@@ -181,9 +181,9 @@ export async function navigateToMyMatches(page, tab: 'organizing' | 'participati
 
   // 使用文字選擇器而不是 data-test 屬性
   const buttonTexts = {
-    organizing: /我開局的/,
+    organizing: /我發起的/,
     participating: /我參與的/,
-    history: /歷史配對/,
+    history: /歷史揪團/,
   };
 
   const buttonTextPattern = buttonTexts[tab];
@@ -194,7 +194,7 @@ export async function navigateToMyMatches(page, tab: 'organizing' | 'participati
 }
 
 /**
- * 獲取我的配對列表數量
+ * 獲取我的揪團列表數量
  * @param page Playwright Page 物件
  */
 export async function getMyMatchesCount(page): Promise<number> {
@@ -202,7 +202,7 @@ export async function getMyMatchesCount(page): Promise<number> {
   await page.waitForLoadState('domcontentloaded');
   await page.waitForTimeout(1000);
 
-  const organizingButton = await page.getByRole('button', { name: '我開局的' });
+  const organizingButton = await page.getByRole('button', { name: '我發起的' });
   const organizingText = await organizingButton.textContent();
   const match = organizingText?.match(/\((\d+)\)/);
 

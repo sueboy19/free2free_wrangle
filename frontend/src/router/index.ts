@@ -36,25 +36,25 @@ const routes = [
     path: '/matches',
     name: 'Matches',
     component: Matches,
-    meta: { title: '配對列表', requiresAuth: true },
+    meta: { title: '揪團列表' },
   },
   {
     path: '/matches/create',
     name: 'CreateMatch',
     component: CreateMatch,
-    meta: { title: '創建配對', requiresAuth: true },
+    meta: { title: '發起揪團', requiresAuth: true },
   },
   {
     path: '/matches/:id',
     name: 'MatchDetails',
     component: MatchDetails,
-    meta: { title: '配對詳情' },
+    meta: { title: '揪團詳情' },
   },
   {
     path: '/my-matches',
     name: 'MyMatches',
     component: MyMatches,
-    meta: { title: '我的配對', requiresAuth: true },
+    meta: { title: '我的揪團', requiresAuth: true },
   },
   {
     path: '/profile',
@@ -87,7 +87,7 @@ router.beforeEach((to, from, next) => {
 
   // 設置頁面標題
   if (to.meta.title) {
-    document.title = `${to.meta.title} - 買一送一配對網站`;
+    document.title = `${to.meta.title} - 買一送一揪團網站`;
   }
 
   // 豁免認證檢查的路由

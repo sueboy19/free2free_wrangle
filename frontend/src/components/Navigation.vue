@@ -7,7 +7,7 @@
             to="/"
             class="text-xl font-bold text-gradient hover:opacity-80 transition-opacity"
           >
-            買一送一配對
+            買一送一揪團
           </router-link>
         </div>
 
@@ -17,13 +17,13 @@
             to="/matches"
             :class="[currentPath === '/matches' ? 'nav-link-active' : '', 'nav-link']"
           >
-            配對列表
+            揪團列表
           </router-link>
           <router-link
             to="/my-matches"
             :class="[currentPath === '/my-matches' ? 'nav-link-active' : '', 'nav-link']"
           >
-            我的配對
+            我的揪團
           </router-link>
           <router-link
             to="/profile"
@@ -77,6 +77,7 @@
           </button>
         </div>
         <div v-if="!authStore.isAuthenticated" class="flex items-center">
+          <router-link to="/matches" class="mr-3 text-sm font-semibold text-primary-700">揪團列表</router-link>
           <router-link to="/login" class="btn-secondary px-4 py-2 text-sm">登入</router-link>
         </div>
       </div>
@@ -102,7 +103,7 @@
                 'block px-4 py-3 rounded-xl text-base font-medium transition-colors',
               ]"
             >
-              配對列表
+              揪團列表
             </router-link>
             <router-link
               to="/my-matches"
@@ -114,7 +115,7 @@
                 'block px-4 py-3 rounded-xl text-base font-medium transition-colors',
               ]"
             >
-              我的配對
+              我的揪團
             </router-link>
             <router-link
               to="/profile"

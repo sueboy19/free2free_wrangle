@@ -18,12 +18,12 @@ async function verifyOrganizer(
   const match = await db.prepare('SELECT * FROM matches WHERE id = ?').bind(matchId).first();
 
   if (!match) {
-    throw Errors.notFound('Match', '配對不存在');
+    throw Errors.notFound('Match', '揪團不存在');
   }
 
   // Check if user is the organizer
   if ((match as any).organizer_id !== userId) {
-    throw Errors.forbidden('只有開局者才能執行此操作');
+    throw Errors.forbidden('只有主揪才能執行此操作');
   }
 }
 
@@ -44,7 +44,7 @@ router.post('/matches', authMiddleware, async (c) => {
 
   const isoDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?$/;
   if (typeof match_time !== 'string' || !isoDateTime.test(match_time)) {
-    throw Errors.validation('配對時間格式無效');
+    throw Errors.validation('揪團時間格式無效');
   }
 
   // Older clients sent Taipei wall time without an offset.
@@ -53,7 +53,7 @@ router.post('/matches', authMiddleware, async (c) => {
   const date = new Date(match_time.slice(0, 10) + 'T00:00:00Z');
   if (!Number.isFinite(timestamp) || !Number.isFinite(date.getTime()) ||
       date.toISOString().slice(0, 10) !== match_time.slice(0, 10) || timestamp <= Date.now()) {
-    throw Errors.validation('配對時間必須是有效的未來時間');
+    throw Errors.validation('揪團時間必須是有效的未來時間');
   }
 
   const activity = await c.env.DB.prepare('SELECT store_brand, unpublished_by_admin FROM activities WHERE id = ?')
@@ -123,7 +123,7 @@ router.post('/matches/:id/join', authMiddleware, async (c) => {
   const matchId = parseInt(matchIdParam);
 
   if (!matchId || isNaN(matchId)) {
-    throw Errors.validation('無效的配對 ID');
+    throw Errors.validation('無效的揪團 ID');
   }
 
   const userId = (user as any).id;
@@ -144,18 +144,18 @@ router.post('/matches/:id/join', authMiddleware, async (c) => {
 
   const match = await getMatchAdmission(c.env.DB, matchId);
   if (!match) {
-    throw Errors.notFound('Match', '配對不存在');
+    throw Errors.notFound('Match', '揪團不存在');
   }
   if (match.status !== 'open' || Date.parse(match.match_time) <= Date.now()) {
-    throw Errors.conflict('配對未開放，無法參與');
+    throw Errors.conflict('揪團未開放，無法參與');
   }
   if (match.organizer_id === userId) {
-    throw Errors.forbidden('開局者不能參與自己的配對');
+    throw Errors.forbidden('主揪不能參與自己的揪團');
   }
 
   const existing = await c.env.DB.prepare('SELECT status FROM match_participants WHERE match_id = ? AND user_id = ?')
     .bind(matchId, userId).first<{ status: string }>();
-  if (existing) throw Errors.conflict('您已經參與過此配對', { participation_status: existing.status });
+  if (existing) throw Errors.conflict('您已經參與過此揪團', { participation_status: existing.status });
   if (match.is_full) throw Errors.conflict('揪團已額滿');
   throw Errors.conflict('申請狀態已變更，請重新整理再試');
 });
@@ -190,7 +190,7 @@ router.put('/matches/:matchId/participants/:participantId', organizerAuthMiddlew
   if (!updatedParticipant) {
     const match = await getMatchAdmission(c.env.DB, matchId);
     if (match?.status !== 'open') {
-      throw Errors.conflict('配對已關閉或已完成，無法變更報名狀態');
+      throw Errors.conflict('揪團已關閉或已完成，無法變更報名狀態');
     }
 
     const application = await c.env.DB.prepare(
@@ -231,7 +231,7 @@ router.delete('/matches/:id', authMiddleware, async (c) => {
 });
 
 router.delete('/matches/:id/join', authMiddleware, () => {
-  throw Errors.forbidden('只有開團者可以撤回報名');
+  throw Errors.forbidden('只有主揪可以撤回報名');
 });
 
 export default router;

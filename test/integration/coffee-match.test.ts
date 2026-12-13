@@ -347,7 +347,7 @@ describe('Coffee match workflow', () => {
     const applicationPath = path + '/participants/' + applications[winner].id;
     const selfDelete = await request(path + '/join', approvedApplicant, 'DELETE');
     expect(selfDelete.status).toBe(403);
-    expect(await selfDelete.json()).toMatchObject({ error: '只有開團者可以撤回報名' });
+    expect(await selfDelete.json()).toMatchObject({ error: '只有主揪可以撤回報名' });
     expect((await request(applicationPath, approvedApplicant, 'PUT', { status: 'withdrawn' })).status).toBe(403);
     expect(await (await request(path, approvedApplicant)).json()).toMatchObject({
       data: { is_full: true, participation_status: 'approved', meeting_address: '測試路 1 號' },

@@ -134,7 +134,7 @@ export class ApiService {
     return apiClient.get('/logout');
   }
 
-  // 配對活動管理
+  // 揪團活動管理
   static async getActivities(available = false) {
     return apiClient.get<{ data: Activity[] }>('/activities', { params: available ? { available: true } : undefined });
   }
@@ -197,7 +197,7 @@ export class ApiService {
     return apiClient.delete(`/admin/locations/${id}`);
   }
 
-  // 配對相關
+  // 揪團相關
   static async getMatches(params?: MatchQuery, signal?: AbortSignal) {
     return apiClient.get<{ data: Match[]; next_cursor: string | null }>('/matches', { params, signal });
   }
@@ -270,7 +270,7 @@ export class ApiService {
     return apiClient.get(`/matches/${id}/participants`, { signal });
   }
 
-  // 開局者功能
+  // 主揪功能
   static async updateParticipantStatus(
     matchId: number,
     participantId: number,

@@ -7,8 +7,8 @@
     <main class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
       <!-- 頁面標題 -->
       <div class="mb-6">
-        <h1 class="text-2xl font-bold text-gray-900">我的配對</h1>
-        <p class="text-gray-600">查看您參與的配對記錄</p>
+        <h1 class="text-2xl font-bold text-gray-900">我的揪團</h1>
+        <p class="text-gray-600">查看您參與的揪團記錄</p>
       </div>
 
       <!-- 標籤頁 -->
@@ -27,7 +27,7 @@
             aria-controls="organizing-panel"
             data-test="tab-organizing"
           >
-            我開局的 ({{ organizedMatches.length }})
+            我發起的 ({{ organizedMatches.length }})
           </button>
           <button
             @click="activeTab = 'participating'"
@@ -57,7 +57,7 @@
             aria-controls="past-panel"
             data-test="tab-history"
           >
-            歷史配對 ({{ pastMatches.length }})
+            歷史揪團 ({{ pastMatches.length }})
           </button>
         </nav>
       </div>
@@ -72,12 +72,12 @@
 
       <!-- 標籤內容 -->
       <div v-else>
-        <!-- 我開局的配對 -->
+        <!-- 我發起的揪團 -->
         <div v-if="activeTab === 'organizing'">
           <div v-if="organizedMatches.length === 0" class="text-center py-12">
-            <p class="text-gray-500 text-lg">您還沒有開局過配對</p>
+            <p class="text-gray-500 text-lg">您還沒有發起過揪團</p>
             <router-link to="/matches/create" class="btn-primary mt-4 inline-block">
-              創建第一個配對
+              發起第一個揪團
             </router-link>
           </div>
           <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -141,19 +141,19 @@
                   :to="`/matches/${match.id}`"
                   class="flex-1 btn-secondary text-center text-sm"
                 >
-                  管理配對
+                  管理揪團
                 </router-link>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- 我參與的配對 -->
+        <!-- 我參與的揪團 -->
         <div v-if="activeTab === 'participating'">
           <div v-if="participatingMatches.length === 0" class="text-center py-12">
-            <p class="text-gray-500 text-lg">您還沒有參與任何配對</p>
+            <p class="text-gray-500 text-lg">您還沒有參與任何揪團</p>
             <router-link to="/matches" class="btn-primary mt-4 inline-block">
-              瀏覽配對
+              瀏覽揪團
             </router-link>
           </div>
           <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -196,7 +196,7 @@
                   <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
                     <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
-                  開局者: {{ match.organizer?.name }}
+                  主揪: {{ match.organizer?.name }}
                 </div>
 
                 <span
@@ -225,10 +225,10 @@
           </div>
         </div>
 
-        <!-- 歷史配對 -->
+        <!-- 歷史揪團 -->
         <div v-if="activeTab === 'past'">
           <div v-if="pastMatches.length === 0" class="text-center py-12">
-            <p class="text-gray-500 text-lg">沒有歷史配對記錄</p>
+            <p class="text-gray-500 text-lg">沒有歷史揪團記錄</p>
           </div>
           <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             <div
@@ -270,7 +270,7 @@
                   <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
                     <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
-                  {{ match.organizer_id === authStore.user?.id ? '開局者' : '參與者' }}
+                  {{ match.organizer_id === authStore.user?.id ? '主揪' : '參與者' }}
                   <span v-if="match.organizer_id !== authStore.user?.id" class="ml-1">
                     · {{ match.organizer?.name }}
                   </span>
@@ -332,7 +332,7 @@ const formatDate = (date: string | number) => {
   return format(d, 'MM月dd日 HH:mm', { locale: zhTW });
 };
 
-// 載入配對數據
+// 載入揪團數據
 const loadMatches = async () => {
   try {
     isLoading.value = true;
@@ -340,7 +340,7 @@ const loadMatches = async () => {
     const response = await ApiService.getMyMatches();
     myMatches.value = Array.isArray(response.data?.data) ? response.data.data : [];
   } catch (error) {
-    console.error('載入配對失敗:', error);
+    console.error('載入揪團失敗:', error);
   } finally {
     isLoading.value = false;
   }

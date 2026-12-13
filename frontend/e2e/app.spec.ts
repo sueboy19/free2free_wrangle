@@ -20,6 +20,48 @@ test('登入頁不提供 Instagram 登入', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Instagram/i })).toHaveCount(0);
 });
 
+test('訪客瀏覽揪團列表，登入後取消確認不會送出或再次提示', async ({ page }) => {
+  const path = '/matches/958';
+  const match = {
+    id: 958, organizer_id: 1, status: 'open', match_time: '2099-05-08T04:20:00.000Z',
+    activity: { title: '訪客列表測試', target_count: 2 }, participation_status: null as string | null,
+  };
+  let applications = 0;
+  await page.route('**/matches?*', route => {
+    expect(route.request().headers().authorization).toBeUndefined();
+    expect(new URL(route.request().url()).searchParams.get('exclude_unpublished_activity')).toBe('true');
+    return route.fulfill({ json: { data: [match], next_cursor: null } });
+  });
+  await page.route('**' + path, route => route.request().isNavigationRequest()
+    ? route.continue() : route.fulfill({ json: { data: match } }));
+  await page.route('**' + path + '/join', route => {
+    applications++;
+    return route.fulfill({ json: { data: { status: 'pending' } } });
+  });
+
+  await page.goto('/matches');
+  await expect(page.getByText('訪客列表測試')).toBeVisible();
+  await page.getByRole('link', { name: '登入後報名' }).click();
+  await expect(page).toHaveURL(/\/login\?redirect=/);
+  const redirect = new URL(page.url()).searchParams.get('redirect');
+  expect(redirect).toBe(path + '?join=1');
+  await page.evaluate(() => {
+    localStorage.setItem('auth_token', 'list-test-token');
+    localStorage.setItem('user', JSON.stringify({ id: 2, name: '參加者' }));
+  });
+  await page.goto(redirect!);
+  await page.getByRole('button', { name: '先不要' }).click();
+  await expect(page).toHaveURL(/\/matches\/958$/);
+  await page.reload();
+  await expect(page.getByRole('button', { name: '報名揪團' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  match.participation_status = 'pending';
+  await page.goto(redirect!);
+  await expect(page.getByRole('status')).toHaveText('待審核');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(applications).toBe(0);
+});
+
 test('LINE 揪團連結可讓訪客看優惠，登入回同一團，核准後才看詳細地點', async ({ page, baseURL }) => {
   const path = '/matches/951';
   const title = '全家拿鐵第二杯 10 元';
@@ -83,11 +125,13 @@ test('LINE 揪團連結可讓訪客看優惠，登入回同一團，核准後才
 
   await page.getByRole('link', { name: '登入後報名' }).click();
   await expect(page).toHaveURL(/\/login\?redirect=/);
-  expect(new URL(page.url()).searchParams.get('redirect')).toBe(path);
+  expect(new URL(page.url()).searchParams.get('redirect')).toBe(path + '?join=1');
   await page.getByRole('button', { name: /Google/ }).click();
   await expect(page).toHaveURL(new URL(path, baseURL).href);
   expect(applications).toBe(0);
-  await page.getByRole('button', { name: '參與配對' }).click();
+  const dialog = page.getByRole('dialog', { name: '確認報名' });
+  await expect(dialog).toContainText(title);
+  await dialog.getByRole('button', { name: '確認報名' }).click();
   await expect(page.getByRole('status')).toHaveText('待審核');
   await expect(page.getByText(address)).toHaveCount(0);
 
@@ -107,7 +151,7 @@ test('LINE 揪團連結可讓訪客看優惠，登入回同一團，核准後才
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByRole('status')).toHaveText('已撤回');
   await expect(page.getByText(address)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '參與配對' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '報名揪團' })).toHaveCount(0);
 });
 
 test('只有主揪能撤回報名並保留名單', async ({ page }) => {
@@ -286,7 +330,7 @@ test('主揪完成揪團後，雙方能互評並在重新整理後看到結果',
   viewer = 2;
   await page.evaluate(() => sessionStorage.setItem('review-viewer', '2'));
   await page.goto('/my-matches');
-  await page.getByRole('tab', { name: /歷史配對/ }).click();
+  await page.getByRole('tab', { name: /歷史揪團/ }).click();
   await page.getByRole('link', { name: '去評價 (1)' }).click();
   await expect(page).toHaveURL(/\/matches\/954#match-reviews$/);
   await expect(section).toBeFocused();
@@ -599,7 +643,7 @@ test('管理後台地點可合併縣市、行政區、名稱或地址搜尋', as
   await expect(city).toHaveValue('');
   await expect(district).toBeDisabled();
   await expect(search).toHaveValue('');
-  await page.getByRole('button', { name: '配對活動管理' }).click();
+  await page.getByRole('button', { name: '揪團活動管理' }).click();
   await page.getByRole('button', { name: '新增活動' }).click();
   await expect(page.locator('select option').filter({ hasText: '便利商店門市' })).toHaveCount(1);
 });
@@ -837,13 +881,13 @@ test('管理後台品牌篩選可搭配搜尋與舊期別，全選只包含可�
 
   empty = true;
   await page.reload();
-  await expect(page.getByText('暫無配對活動')).toBeVisible();
+  await expect(page.getByText('暫無揪團活動')).toBeVisible();
   await expect(table).toHaveCount(0);
 });
 
 /**
- * 買一送一配對網站 E2E 測試
- * 雙帳號交叉測試：配對、審核、評分
+ * 買一送一揪團網站 E2E 測試
+ * 雙帳號交叉測試：揪團、審核、評分
  */
 
 test('訪客可重試載入優惠，OAuth 登入後回到原優惠開團', async ({ page, baseURL }) => {
@@ -899,14 +943,14 @@ test('訪客可重試載入優惠，OAuth 登入後回到原優惠開團', async
   await expect(recurringCard.getByText('來源未提供優惠期限', { exact: true })).toHaveCount(0);
   await expect(offers.getByRole('article', { name: anotherRecurring.title })
     .getByText('每月 16 號', { exact: true })).toBeVisible();
-  await datedCard.getByRole('link', { name: '登入後用這個優惠開團' }).click();
+  await datedCard.getByRole('link', { name: '登入後用這個優惠揪團' }).click();
   await expect(page).toHaveURL(/\/login\?redirect=/);
   await page.getByRole('button', { name: /Google/ }).click();
   await expect(page).toHaveURL(/\/matches\/create\?activity_id=901$/);
   await expect(page.getByLabel('選擇活動')).toHaveValue('901');
 });
 
-test('建立配對按品牌分組，並預選首頁最新的週期優惠', async ({ page, baseURL }) => {
+test('建立揪團按品牌分組，並預選首頁最新的週期優惠', async ({ page, baseURL }) => {
   const campaign = "Let's Café 咖啡 每月6號好咖日";
   const latestTitle = "Let's Café 咖啡 每月 6 日好咖日";
   const offer = (
@@ -990,10 +1034,10 @@ test('建立配對按品牌分組，並預選首頁最新的週期優惠', async
   }
   await expect(offers.getByRole('button', { name: '顯示更多優惠' })).toHaveCount(0);
 
-  const join = latestCard.getByRole('link', { name: '登入後用這個優惠開團' });
+  const join = latestCard.getByRole('link', { name: '登入後用這個優惠揪團' });
   await expect(join).toHaveAttribute('href', '/matches/create?activity_id=958');
   await join.click();
-  await expect(page.getByRole('heading', { name: '登入買一送一配對' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '登入買一送一揪團' })).toBeVisible();
   expect(new URL(page.url()).searchParams.get('redirect')).toBe('/matches/create?activity_id=958');
 
   await page.getByRole('button', { name: /Google/ }).click();
@@ -1011,7 +1055,7 @@ test('建立配對按品牌分組，並預選首頁最新的週期優惠', async
     { label: '全家', ids: ['965', '958', '963', '966', '967', '987'] },
     { label: '其他活動', ids: ['990', '991'] },
   ]);
-  await expect(page.getByText('這項優惠目前無法開團，請選擇其他活動。')).toHaveCount(0);
+  await expect(page.getByText('這項優惠目前無法發起揪團，請選擇其他活動。')).toHaveCount(0);
 
   await page.goto('/matches/create?activity_id=961');
   await expect(activities).toHaveValue('958');
@@ -1080,8 +1124,11 @@ test('建立配對按品牌分組，並預選首頁最新的週期優惠', async
   await expect(activities).toHaveValue('990');
 });
 
-test('配對列表使用 API 篩選、載入下一頁，並直接顯示我的申請狀態', async ({ page }) => {
-  await mockLogin(page, 'participant');
+test('揪團列表使用 API 篩選、載入下一頁，並直接顯示我的申請狀態', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('auth_token', 'filter-test-token');
+    localStorage.setItem('user', JSON.stringify({ id: 2, name: '參加者' }));
+  });
   const listRequests: URLSearchParams[] = [];
   const singleStatusRequests: string[] = [];
   page.on('request', (request) => {
@@ -1114,13 +1161,13 @@ test('配對列表使用 API 篩選、載入下一頁，並直接顯示我的申
   });
   await page.route('**/matches/903/join', (route) => route.fulfill({
     status: 409,
-    json: { error: '您已經參與過此配對', code: 'CONFLICT', participation_status: 'pending' },
+    json: { error: '您已經參與過此揪團', code: 'CONFLICT', participation_status: 'pending' },
   }));
 
   await page.goto('/matches');
   await expect(page.getByText('全部清單活動')).toBeVisible();
   await expect(page.getByText('地區未標記', { exact: true })).toBeVisible();
-  const filters = page.getByRole('region', { name: '配對篩選' });
+  const filters = page.getByRole('region', { name: '揪團篩選' });
   const count = filters.getByRole('status');
   if (page.viewportSize()!.width < 768) {
     const layout = await filters.evaluate((section) => {
@@ -1143,19 +1190,19 @@ test('配對列表使用 API 篩選、載入下一頁，並直接顯示我的申
   await page.getByLabel('日期（台灣時間）').fill('2099-05-08');
   await expect(page.getByText('咖啡第一頁')).toBeVisible();
   await expect(page.getByText('新北市 板橋區', { exact: true })).toBeVisible();
-  await expect(count).toHaveText('已顯示 1 筆配對');
+  await expect(count).toHaveText('已顯示 1 筆揪團');
   await expect(page.getByText('已接受', { exact: true })).toBeVisible();
   await expect(page.getByText('全部清單活動')).toHaveCount(0);
 
-  await page.getByRole('button', { name: '載入更多配對' }).click();
+  await page.getByRole('button', { name: '載入更多揪團' }).click();
   await expect(page.getByText('咖啡第二頁')).toBeVisible();
-  await expect(count).toHaveText('已顯示 2 筆配對');
+  await expect(count).toHaveText('已顯示 2 筆揪團');
   await expect(page.getByText('咖啡第一頁')).toBeVisible();
-  await expect(page.getByRole('button', { name: '載入更多配對' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '載入更多揪團' })).toHaveCount(0);
   expect(listRequests.at(-1)?.get('cursor')).toBe('test-next-cursor');
-  await page.getByRole('button', { name: '參與配對' }).click();
+  await page.getByRole('button', { name: '報名揪團' }).click();
   await expect(page.getByText('待審核', { exact: true })).toBeVisible();
-  await expect(page.getByText('您已經參與過此配對', { exact: true })).toBeVisible();
+  await expect(page.getByText('您已經參與過此揪團', { exact: true })).toBeVisible();
   expect(singleStatusRequests).toEqual([]);
 
   await city.selectOption('臺北市');
@@ -1166,9 +1213,9 @@ test('配對列表使用 API 篩選、載入下一頁，並直接顯示我的申
 
   const search = filters.getByLabel('搜尋');
   await search.fill('查無此活動');
-  await expect(page.getByText('沒有符合條件的配對')).toBeVisible();
-  await expect(page.getByRole('link', { name: '創建第一個配對' })).toHaveCount(0);
-  await page.getByRole('button', { name: '查看全部配對' }).click();
+  await expect(page.getByText('沒有符合條件的揪團')).toBeVisible();
+  await expect(page.getByRole('link', { name: '發起第一個揪團' })).toHaveCount(0);
+  await page.getByRole('button', { name: '查看全部揪團' }).click();
   await expect(page.getByText('全部清單活動')).toBeVisible();
   await expect(search).toHaveValue('');
   await expect(search).toBeFocused();
@@ -1204,12 +1251,12 @@ test.describe('咖啡開團確認', () => {
     await district.selectOption('中正區');
     await page.getByLabel('門市名稱').fill('台北測試門市');
     await page.getByLabel('門市地址').fill('台北市測試路 1 號');
-    await page.getByLabel('配對時間').fill('2099-05-08T20:30');
+    await page.getByLabel('揪團時間').fill('2099-05-08T20:30');
     await expect(page.getByText('2099-05-08 20:30')).toBeVisible();
 
     const request = page.waitForRequest((candidate) =>
       candidate.method() === 'POST' && new URL(candidate.url()).pathname === '/matches');
-    await page.getByRole('button', { name: '創建配對' }).click();
+    await page.getByRole('button', { name: '發起揪團' }).click();
     expect((await request).postDataJSON()).toEqual({
       activity_id: 901,
       match_time: '2099-05-08T12:30:00.000Z',
@@ -1327,9 +1374,9 @@ test.describe('咖啡開團確認', () => {
     await expect(catalog.getByText('沒有符合的已核對門市，可直接填寫門市資料。')).toBeVisible();
     await name.fill('手動填寫全家門市');
     await address.fill('臺北市中正區手填地址');
-    await page.getByLabel('配對時間').fill('2099-05-08T20:30');
+    await page.getByLabel('揪團時間').fill('2099-05-08T20:30');
     const submission = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname === '/matches');
-    await page.getByRole('button', { name: '創建配對' }).click();
+    await page.getByRole('button', { name: '發起揪團' }).click();
     expect((await submission).postDataJSON()).toMatchObject({
       activity_id: 902, meeting_city: '臺北市', meeting_district: '中正區',
       meeting_name: '手動填寫全家門市', meeting_address: '臺北市中正區手填地址',
@@ -1339,7 +1386,7 @@ test.describe('咖啡開團確認', () => {
 });
 
 test.describe('用戶認證測試', () => {
-  test('用戶A (開局者) 可以登入', async ({ page }) => {
+  test('用戶A (主揪) 可以登入', async ({ page }) => {
     const success = await mockLogin(page, 'organizer');
     expect(success).toBe(true);
   });
@@ -1367,16 +1414,16 @@ test.describe('基本功能導航測試', () => {
     await closeToast(page);
   });
 
-  test('可以訪問配對列表頁面', async ({ page }) => {
+  test('可以訪問揪團列表頁面', async ({ page }) => {
     await page.goto('/matches');
     const title = await page.title();
-    expect(title).toContain('配對列表');
+    expect(title).toContain('揪團列表');
   });
 
-  test('可以訪問我的配對頁面', async ({ page }) => {
+  test('可以訪問我的揪團頁面', async ({ page }) => {
     await page.goto('/my-matches');
     const title = await page.title();
-    expect(title).toContain('我的配對');
+    expect(title).toContain('我的揪團');
   });
 
   test('可以訪問個人資料頁面', async ({ page }) => {
@@ -1394,34 +1441,34 @@ test.describe('基本功能導航測試', () => {
     await page.goto('/');
     await openMobileMenu();
 
-    // 測試配對列表導航
-    await page.getByRole('link', { name: '配對列表' }).click();
-    await expect(page).toHaveTitle(/配對列表/);
+    // 測試揪團列表導航
+    await page.getByRole('link', { name: '揪團列表' }).click();
+    await expect(page).toHaveTitle(/揪團列表/);
 
     // 返回首頁
     await page.goto('/');
 
-    // 測試創建配對導航
-    await page.getByRole('link', { name: '創建配對' }).click();
-    await expect(page).toHaveTitle(/創建配對/);
+    // 測試發起揪團導航
+    await page.getByRole('link', { name: '發起揪團' }).click();
+    await expect(page).toHaveTitle(/發起揪團/);
 
     // 返回首頁
     await page.goto('/');
 
-    // 測試我的配對導航
+    // 測試我的揪團導航
     await openMobileMenu();
-    await page.getByRole('link', { name: '我的配對' }).click();
-    await expect(page).toHaveTitle(/我的配對/);
+    await page.getByRole('link', { name: '我的揪團' }).click();
+    await expect(page).toHaveTitle(/我的揪團/);
   });
 });
 
-test.describe('配對建立測試', () => {
+test.describe('揪團建立測試', () => {
   test.beforeEach(async ({ page }) => {
     await mockLogin(page, 'organizer');
     await closeToast(page);
   });
 
-  test('在本機建立配對後可依實際見面地區找到', async ({ page }) => {
+  test('在本機建立揪團後可依實際見面地區找到', async ({ page }) => {
     const now = new Date();
     const futureDate = new Date(now.setDate(now.getDate() + 1));
     const dateStr = futureDate.toISOString().slice(0, 16);
@@ -1431,7 +1478,7 @@ test.describe('配對建立測試', () => {
     const matchPath = new URL(page.url()).pathname;
     await expect(page.getByText('臺北市 中正區', { exact: true })).toBeVisible();
     await page.goto('/matches');
-    const filters = page.getByRole('region', { name: '配對篩選' });
+    const filters = page.getByRole('region', { name: '揪團篩選' });
     const city = filters.getByLabel('縣市');
     const district = filters.getByLabel('行政區');
     await filters.getByLabel('搜尋').fill('羽毛球雙打');
@@ -1439,35 +1486,35 @@ test.describe('配對建立測試', () => {
     await district.selectOption('中正區');
     await expect(page.locator(`a[href="${matchPath}"]`)).toBeVisible();
     await district.selectOption('大安區');
-    await expect(page.getByText('沒有符合條件的配對')).toBeVisible();
+    await expect(page.getByText('沒有符合條件的揪團')).toBeVisible();
     await expect(page.locator(`a[href="${matchPath}"]`)).toHaveCount(0);
   });
 
-  test('創建配對後可以在我的配對頁面看到', async ({ page }) => {
-    // 創建配對
+  test('發起揪團後可以在我的揪團頁面看到', async ({ page }) => {
+    // 發起揪團
     const now = new Date();
     const futureDate = new Date(now.setDate(now.getDate() + 1));
     const dateStr = futureDate.toISOString().slice(0, 16);
     await createMatch(page, '羽毛球雙打 - 台北車站', dateStr);
     await closeToast(page);
 
-    // 導航到我的配對頁面
+    // 導航到我的揪團頁面
     await navigateToMyMatches(page, 'organizing');
 
-    // 檢查是否顯示創建的配對
+    // 檢查是否顯示創建的揪團
     const matchCards = await page.getByRole('heading', { level: 3 }).all();
     expect(matchCards.length).toBeGreaterThan(0);
   });
 });
 
-test.describe('配對參與測試', () => {
+test.describe('揪團參與測試', () => {
   let matchId: string;
 
   test.beforeEach(async ({ page }) => {
     await mockLogin(page, 'organizer');
     await closeToast(page);
 
-    // 創建測試配對
+    // 創建測試揪團
     const now = new Date();
     const futureDate = new Date(now.setDate(now.getDate() + 2));
     const dateStr = futureDate.toISOString().slice(0, 16);
@@ -1476,7 +1523,7 @@ test.describe('配對參與測試', () => {
     await closeToast(page);
   });
 
-  test('用戶B 可以申請加入配對', async ({ page }) => {
+  test('用戶B 可以申請加入揪團', async ({ page }) => {
     // 登出用戶A
     await logout(page);
 
@@ -1485,13 +1532,13 @@ test.describe('配對參與測試', () => {
     expect(loginSuccess).toBe(true);
     await closeToast(page);
 
-    // 加入配對
+    // 加入揪團
     const joined = await joinMatch(page, matchId);
     expect(joined).toBe(true);
   });
 
-  test('加入配對後狀態顯示為待審核', async ({ page }) => {
-    // 用戶B 登入並加入配對
+  test('加入揪團後狀態顯示為待審核', async ({ page }) => {
+    // 用戶B 登入並加入揪團
     await logout(page);
     await mockLogin(page, 'participant');
     await closeToast(page);
@@ -1499,7 +1546,7 @@ test.describe('配對參與測試', () => {
     await joinMatch(page, matchId);
     await closeToast(page);
 
-    // 檢查配對狀態
+    // 檢查揪團狀態
     const status = await getMatchStatus(page, matchId);
     expect(status).toContain('待審核');
   });
@@ -1521,12 +1568,12 @@ test.describe('配對參與測試', () => {
   });
 });
 
-test.describe('雙向配對流程測試', () => {
+test.describe('雙向揪團流程測試', () => {
   let organizerMatchId: string;
   let participantMatchId: string;
 
   test('完整流程：用戶A創建 -> 用戶B加入 -> 用戶A審核', async ({ page }) => {
-    // 用戶A 登入並創建配對
+    // 用戶A 登入並發起揪團
     await mockLogin(page, 'organizer');
     await closeToast(page);
 
@@ -1537,18 +1584,18 @@ test.describe('雙向配對流程測試', () => {
     await createMatch(page, '羽毛球雙打 - 台北車站', dateStr);
     await closeToast(page);
 
-    // 獲取配對 ID
+    // 獲取揪團 ID
     await page.goto('/my-matches');
     await navigateToMyMatches(page, 'organizing');
 
-    const firstMatchLink = await page.getByRole('link', { name: '管理配對' }).first();
+    const firstMatchLink = await page.getByRole('link', { name: '管理揪團' }).first();
     const href = await firstMatchLink.getAttribute('href');
     organizerMatchId = href?.split('/').pop() || '1';
 
     // 用戶A 登出
     await logout(page);
 
-    // 用戶B 登入並加入配對
+    // 用戶B 登入並加入揪團
     await mockLogin(page, 'participant');
     await closeToast(page);
 
@@ -1561,7 +1608,7 @@ test.describe('雙向配對流程測試', () => {
   });
 
   test('反向流程：用戶B創建 -> 用戶A加入 -> 用戶B審核', async ({ page }) => {
-    // 用戶B 登入並創建配對
+    // 用戶B 登入並發起揪團
     await mockLogin(page, 'participant');
     await closeToast(page);
 
@@ -1572,18 +1619,18 @@ test.describe('雙向配對流程測試', () => {
     await createMatch(page, '桌派對 - 台中車站', dateStr);
     await closeToast(page);
 
-    // 獲取配對 ID
+    // 獲取揪團 ID
     await page.goto('/my-matches');
     await navigateToMyMatches(page, 'organizing');
 
-    const firstMatchLink = await page.getByRole('link', { name: '管理配對' }).first();
+    const firstMatchLink = await page.getByRole('link', { name: '管理揪團' }).first();
     const href = await firstMatchLink.getAttribute('href');
     participantMatchId = href?.split('/').pop() || '2';
 
     // 用戶B 登出
     await logout(page);
 
-    // 用戶A 登入並加入配對
+    // 用戶A 登入並加入揪團
     await mockLogin(page, 'organizer');
     await closeToast(page);
 
@@ -1596,32 +1643,32 @@ test.describe('雙向配對流程測試', () => {
   });
 });
 
-test.describe('我的配對頁面功能測試', () => {
+test.describe('我的揪團頁面功能測試', () => {
   test.beforeEach(async ({ page }) => {
     await mockLogin(page, 'organizer');
     await closeToast(page);
   });
 
-  test('切換標籤查看不同類型的配對', async ({ page }) => {
+  test('切換標籤查看不同類型的揪團', async ({ page }) => {
     await page.goto('/my-matches');
 
-    // 測試我開局的標籤
+    // 測試我發起的標籤
     await navigateToMyMatches(page, 'organizing');
-    expect(await page.title()).toContain('我的配對');
+    expect(await page.title()).toContain('我的揪團');
 
     // 測試我參與的標籤
     await navigateToMyMatches(page, 'participating');
-    expect(await page.title()).toContain('我的配對');
+    expect(await page.title()).toContain('我的揪團');
 
-    // 測試歷史配對的標籤
+    // 測試歷史揪團的標籤
     await navigateToMyMatches(page, 'history');
-    expect(await page.title()).toContain('我的配對');
+    expect(await page.title()).toContain('我的揪團');
   });
 
   test('顯示統計數據', async ({ page }) => {
     await navigateToProfile(page);
 
-    for (const label of ['開局數量', '參與數量', '完成數量']) {
+    for (const label of ['發起揪團數', '參與數量', '完成數量']) {
       await expect(page.getByText(label, { exact: true })).toBeVisible();
     }
   });
@@ -1638,7 +1685,7 @@ test.describe('個人資料頁面測試', () => {
 
     // 檢查用戶名稱
     const userName = await page.getByRole('heading', { level: 2 }).first().textContent();
-    expect(userName).toContain('測試用戶 A (開局者)');
+    expect(userName).toContain('測試用戶 A (主揪)');
 
     await expect(page.getByText('Facebook', { exact: true })).toBeVisible();
   });
@@ -1662,15 +1709,15 @@ test.describe('錯誤處理測試', () => {
     expect(title).toContain('登入');
   });
 
-  test('無效的配對 ID 顯示錯誤頁面', async ({ page }) => {
+  test('無效的揪團 ID 顯示錯誤頁面', async ({ page }) => {
     await mockLogin(page, 'organizer');
     await closeToast(page);
 
-    // 訪問不存在的配對
+    // 訪問不存在的揪團
     await page.goto('/matches/999999');
 
-    await expect(page.getByRole('alert')).toHaveText(/配對不存在/);
-    await expect(page.getByRole('link', { name: '返回配對列表' })).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveText(/揪團不存在/);
+    await expect(page.getByRole('link', { name: '返回揪團列表' })).toBeVisible();
   });
 });
 
@@ -1678,7 +1725,7 @@ test.describe('響應式設計測試', () => {
   test('首頁在窄畫面收起導覽，且可用鍵盤關閉選單', async ({ page }) => {
     await mockLogin(page, 'organizer');
     const nav = page.getByRole('navigation');
-    const listLink = nav.getByRole('link', { name: '配對列表', exact: true });
+    const listLink = nav.getByRole('link', { name: '揪團列表', exact: true });
     const menu = nav.getByRole('button', { name: '選單' });
 
     await expect(page.getByRole('main')).toBeVisible();
@@ -1708,17 +1755,17 @@ test.describe('表單驗證測試', () => {
     await closeToast(page);
   });
 
-  test('創建配對時必填字段驗證', async ({ page }) => {
+  test('發起揪團時必填字段驗證', async ({ page }) => {
     await page.goto('/matches/create');
 
     const activity = page.getByLabel('選擇活動');
     await expect(activity).toBeVisible();
-    const submit = page.getByRole('button', { name: '創建配對' });
+    const submit = page.getByRole('button', { name: '發起揪團' });
     await expect(submit).toBeDisabled();
 
     await activity.selectOption({ label: '跑步團 - 新北板橋' });
     await submit.click();
-    expect(await page.getByLabel('配對時間').evaluate((input: HTMLInputElement) =>
+    expect(await page.getByLabel('揪團時間').evaluate((input: HTMLInputElement) =>
       input.validity.valueMissing)).toBe(true);
     await expect(page).toHaveURL(/\/matches\/create$/);
   });

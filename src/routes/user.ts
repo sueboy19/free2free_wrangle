@@ -373,7 +373,7 @@ router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
     .first();
 
   if (!result) {
-    throw Errors.notFound('Match', '配對不存在');
+    throw Errors.notFound('Match', '揪團不存在');
   }
 
   // Flatten result to include nested activity object
@@ -442,16 +442,16 @@ router.get('/matches/:id/participants', optionalAuthMiddleware, async (c) => {
     throw Errors.unauthorized('請先登入');
   }
   if (!Number.isSafeInteger(matchId) || matchId < 1) {
-    throw Errors.notFound('Match', '配對不存在');
+    throw Errors.notFound('Match', '揪團不存在');
   }
 
   const match = await c.env.DB.prepare('SELECT organizer_id FROM matches WHERE id = ?')
     .bind(matchId).first<{ organizer_id: number }>();
   if (!match) {
-    throw Errors.notFound('Match', '配對不存在');
+    throw Errors.notFound('Match', '揪團不存在');
   }
   if (match.organizer_id !== user.id) {
-    throw Errors.forbidden('只有開局者可以查看申請名單');
+    throw Errors.forbidden('只有主揪可以查看申請名單');
   }
 
   const result = await c.env.DB.prepare(

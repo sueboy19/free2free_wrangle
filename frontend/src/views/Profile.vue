@@ -92,7 +92,7 @@
             </svg>
           </div>
           <div class="text-3xl font-bold text-gradient mb-1">{{ stats.organizedCount }}</div>
-          <div class="text-gray-500 font-medium">開局數量</div>
+          <div class="text-gray-500 font-medium">發起揪團數</div>
         </div>
         <div class="card-elevated text-center group">
           <div
@@ -139,7 +139,7 @@
         <div class="flex items-center justify-between mb-6">
           <div>
             <h3 class="text-xl font-bold text-gray-900">最近活動</h3>
-            <p class="text-gray-500 mt-1">您的配對活動記錄</p>
+            <p class="text-gray-500 mt-1">您的揪團活動記錄</p>
           </div>
           <router-link
             to="/my-matches"
@@ -228,7 +228,7 @@
               </div>
               <div>
                 <p class="font-semibold text-gray-900">
-                  {{ activity.type === 'organize' ? '開局' : '參與' }}:
+                  {{ activity.type === 'organize' ? '發起揪團' : '參與' }}:
                   {{ activity.activity_title }}
                 </p>
                 <p class="text-sm text-gray-500">{{ formatDate(activity.match_time) }}</p>
@@ -318,7 +318,7 @@ const loadRecentActivities = async () => {
   try {
     isLoading.value = true;
 
-    // 載入最近的配對活動
+    // 載入最近的揪團活動
     const response = await ApiService.getMatches();
     const matches = Array.isArray(response.data?.data) ? response.data.data : [];
 

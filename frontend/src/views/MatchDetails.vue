@@ -11,9 +11,9 @@
         <p class="text-gray-400 mt-4">載入中...</p>
       </div>
 
-      <!-- 配對詳情 -->
+      <!-- 揪團詳情 -->
       <div v-else-if="match" class="space-y-6">
-        <!-- 配對基本資訊 -->
+        <!-- 揪團基本資訊 -->
         <div class="card-elevated">
           <div class="flex justify-between items-start gap-4 mb-6">
             <h1 class="min-w-0 break-words text-2xl sm:text-3xl font-bold text-gray-900">
@@ -117,7 +117,7 @@
         </div>
 
         <div v-if="authStore.isAuthenticated && match.organizer_name" class="card">
-          <h2 class="text-sm text-gray-600">開團者</h2>
+          <h2 class="text-sm text-gray-600">主揪</h2>
           <p class="font-semibold text-gray-900">{{ match.organizer_name }}</p>
         </div>
 
@@ -187,7 +187,7 @@
                 </div>
               </div>
 
-              <!-- 開局者可以看到狀態和操作按鈕，參與者不能 -->
+              <!-- 主揪可以看到狀態和操作按鈕，參與者不能 -->
               <div v-if="isOrganizer" class="flex flex-wrap items-center justify-end gap-2">
                 <span
                   :class="[
@@ -235,7 +235,7 @@
         <div class="flex flex-col gap-3 sm:flex-row">
           <router-link
             v-if="canJoin && !authStore.isAuthenticated"
-            :to="{ name: 'Login', query: { redirect: matchRoute?.path } }"
+            :to="joinLoginRoute(match.id)"
             class="flex-1 btn-accent py-4 text-center text-lg"
           >
             登入後報名
@@ -246,7 +246,7 @@
             :disabled="isJoining"
             class="flex-1 btn-accent py-4 text-lg"
           >
-            {{ isJoining ? '加入中...' : '參與配對' }}
+            {{ isJoining ? '加入中...' : '報名揪團' }}
           </button>
 
           <p
@@ -257,18 +257,34 @@
             {{ applicationLabel }}
           </p>
 
-          <router-link :to="authStore.isAuthenticated ? '/matches' : '/'" class="flex-1 btn-secondary text-center py-4 text-lg">
-            {{ authStore.isAuthenticated ? '返回配對列表' : '回首頁' }}
+          <router-link to="/matches" class="flex-1 btn-secondary text-center py-4 text-lg">
+            返回揪團列表
           </router-link>
         </div>
       </div>
       <div v-else-if="loadError" class="py-12 text-center" role="alert">
         <p class="mb-4 text-red-600">{{ loadError }}</p>
-        <router-link :to="authStore.isAuthenticated ? '/matches' : '/'" class="btn-secondary">
-          {{ authStore.isAuthenticated ? '返回配對列表' : '回首頁' }}
+        <router-link to="/matches" class="btn-secondary">
+          返回揪團列表
         </router-link>
       </div>
     </main>
+    <dialog
+      v-if="authStore.isAuthenticated && canJoin"
+      ref="joinDialog"
+      aria-labelledby="join-title"
+      class="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl bg-white p-6 text-gray-900 shadow-xl backdrop:bg-slate-950/50"
+    >
+      <h2 id="join-title" class="text-xl font-bold">確認報名</h2>
+      <p class="mt-4 font-semibold">{{ matchTitle }}</p>
+      <p>{{ meetingTime }}（台灣時間）</p>
+      <p>{{ meetingRegion }}</p>
+      <p class="mt-3 text-sm text-gray-600">送出後需等待主揪審核，通過後即可查看詳細見面地點。</p>
+      <div class="mt-6 flex justify-end gap-3">
+        <button type="button" class="btn-secondary" autofocus @click="joinDialog?.close()">先不要</button>
+        <button type="button" class="btn-primary" :disabled="!canJoin || isJoining" @click="joinDialog?.close(); joinMatch()">確認報名</button>
+      </div>
+    </dialog>
     <dialog
       ref="statusDialog"
       aria-labelledby="match-status-title"
@@ -296,6 +312,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { participationLabel } from '@/lib/participation';
 import { formatMeetingRegion, type ReviewPartner } from '@/lib/matches';
 import { useRoute, useRouter } from 'vue-router';
+import { joinLoginRoute } from '@/lib/loginRedirect';
 import { useAuthStore } from '@/stores/auth';
 import ApiService, { ApiError } from '@/services/api';
 import { useToast } from 'vue-toastification';
@@ -314,6 +331,7 @@ const isLoading = ref(false);
 const loadError = ref('');
 let pendingLoad: AbortController | undefined;
 const isJoining = ref(false);
+const joinDialog = ref<HTMLDialogElement | null>(null);
 type MatchStatusAction = 'completed' | 'cancelled';
 const pendingStatus = ref<MatchStatusAction | null>(null);
 const statusAction = ref<MatchStatusAction>('completed');
@@ -322,7 +340,7 @@ const statusDialog = ref<HTMLDialogElement | null>(null);
 const reviewSection = ref<HTMLElement | null>(null);
 const reviewPartners = computed<ReviewPartner[]>(() => match.value?.review_partners ?? []);
 
-// 計算是否為開局者
+// 計算是否為主揪
 const isOrganizer = computed(() => {
   return !!authStore.user && match.value?.organizer_id === authStore.user.id;
 });
@@ -379,7 +397,7 @@ const handleImageError = (event: Event) => {
   target.src = '/default-avatar.svg';
 };
 
-// 載入配對詳情
+// 載入揪團詳情
 async function loadMatchDetails(inBackground = false, focusReviews = false) {
   const matchId = Number(route.params.id);
   if (!route.params.id) return;
@@ -395,7 +413,7 @@ async function loadMatchDetails(inBackground = false, focusReviews = false) {
   }
 
   try {
-    if (!Number.isSafeInteger(matchId) || matchId < 1) throw new Error('無效的配對 ID');
+    if (!Number.isSafeInteger(matchId) || matchId < 1) throw new Error('無效的揪團 ID');
 
     const { data } = await ApiService.getMatchDetails(matchId, request.signal);
     if (request.signal.aborted) return;
@@ -411,7 +429,7 @@ async function loadMatchDetails(inBackground = false, focusReviews = false) {
       if (focusReviews && match.value?.status === 'completed') toast.error('暫時無法載入互評，請重新整理');
       return;
     }
-    loadError.value = error instanceof Error ? error.message : '載入配對詳情失敗';
+    loadError.value = error instanceof Error ? error.message : '載入揪團詳情失敗';
     if (match.value) toast.error(loadError.value);
   } finally {
     if (pendingLoad === request) {
@@ -440,7 +458,7 @@ const joinMatch = async () => {
   try {
     const response = await ApiService.joinMatch(currentMatch.id);
     currentMatch.participation_status = response.data.data.status;
-    toast.success('已送出申請，等待主辦人審核');
+    toast.success('已送出申請，等待主揪審核');
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
       if (error.participationStatus) currentMatch.participation_status = error.participationStatus;
@@ -511,10 +529,19 @@ const reviewParticipant = async (participantId: number, status: 'approved' | 're
   }
 };
 
-watch(() => [route.params.id, authStore.user?.id], () => {
+watch([() => route.params.id, () => authStore.user?.id], () => {
+  joinDialog.value?.close();
   if (statusDialog.value?.open) statusDialog.value.close();
   void loadMatchDetails(false, route.hash === '#match-reviews');
 }, { immediate: true });
+
+watch([match, () => route.query.join, canJoin], ([current, intent, eligible]) => {
+  if (!eligible) joinDialog.value?.close();
+  if (!current || intent !== '1' || !authStore.isAuthenticated || current.id !== Number(route.params.id)) return;
+  void router.replace({ query: { ...route.query, join: undefined }, hash: route.hash });
+  if (eligible) joinDialog.value?.showModal();
+  else if (!current.participation_status) toast.info(isOrganizer.value ? '這是你發起的揪團' : '此揪團目前無法報名');
+}, { flush: 'post' });
 
 async function refreshReviews() {
   pendingLoad?.abort();
