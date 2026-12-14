@@ -1,81 +1,36 @@
 <template>
-  <div class="min-h-screen flex flex-col justify-center py-12 sm:px-6 lg:px-8 page-enter">
-    <!-- 背景裝飾 -->
-    <div class="fixed inset-0 overflow-hidden -z-10">
-      <div
-        class="absolute -top-40 -right-40 w-80 h-80 bg-gradient-to-br from-primary-200/50 to-accent-purple/30 rounded-full blur-3xl"
-      ></div>
-      <div
-        class="absolute -bottom-40 -left-40 w-80 h-80 bg-gradient-to-tr from-accent-coral/20 to-accent-mint/30 rounded-full blur-3xl"
-      ></div>
-    </div>
-
-    <div class="sm:mx-auto sm:w-full sm:max-w-md">
-      <div class="text-center">
-        <div
-          class="w-20 h-20 bg-gradient-to-br from-primary-500 to-accent-purple rounded-3xl mx-auto mb-6 flex items-center justify-center shadow-glow"
-        >
-          <svg class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
-            />
-          </svg>
+  <main class="flex min-h-screen flex-col items-center justify-center px-4 py-8">
+    <div class="w-full max-w-[440px]">
+      <div class="card-elevated sm:px-10">
+        <div class="mb-7 text-center">
+          <img src="/coffee.svg" alt="" width="76" height="71" class="mx-auto mb-4" />
+          <h1 class="text-2xl font-black sm:text-[28px]">登入買一送一揪團</h1>
+          <p class="mt-2 text-sm text-gray-600 sm:text-base">登入後就能報名或發起揪團</p>
         </div>
-        <h2 class="text-3xl font-bold text-gray-900 mb-2">登入買一送一揪團</h2>
-        <p class="text-gray-500">使用您的社交媒體帳號登入</p>
-      </div>
-    </div>
 
-    <div class="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
-      <div class="card-elevated py-8 px-6 sm:px-10">
         <!-- 登入選項 -->
         <div class="space-y-4">
           <button
             @click="loginWithProvider('facebook')"
             :disabled="isLoading"
-            class="w-full flex justify-center items-center px-4 py-3 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            class="w-full flex justify-center items-center px-4 py-3 border border-transparent rounded-xl text-[15px] font-bold text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
-            <svg class="w-5 h-5 mr-3" v-if="!isLoading" fill="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 mr-3" fill="currentColor" viewBox="0 0 24 24">
               <path
                 d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"
               />
             </svg>
 
-            <svg
-              v-else
-              class="animate-spin h-5 w-5 text-white mr-3"
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-              ></circle>
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              ></path>
-            </svg>
-            <span v-if="isLoading">登入中...</span>
-            <span v-else>使用 Facebook 登入</span>
+            <span>使用 Facebook 登入</span>
           </button>
 
           <!-- Google 登入 -->
           <button
             @click="loginWithProvider('google')"
             :disabled="isLoading"
-            class="w-full flex justify-center items-center px-4 py-3 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            class="w-full flex justify-center items-center px-4 py-3 border border-gray-300 rounded-xl text-[15px] font-bold text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
-            <svg class="w-5 h-5 mr-3" v-if="!isLoading" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 mr-3" viewBox="0 0 24 24">
               <path
                 fill="#4285F4"
                 d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -94,73 +49,30 @@
               />
             </svg>
 
-            <svg
-              v-else
-              class="animate-spin h-5 w-5 text-gray-700 mr-3"
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-              ></circle>
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              ></path>
-            </svg>
-            <span v-if="isLoading">登入中...</span>
-            <span v-else>使用 Google 登入</span>
+            <span>使用 Google 登入</span>
           </button>
 
           <!-- Line 登入 -->
           <button
             @click="loginWithProvider('line')"
             :disabled="isLoading"
-            class="w-full flex justify-center items-center px-4 py-3 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-[#00B900] hover:bg-[#00A000] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#00B900] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            class="w-full flex justify-center items-center px-4 py-3 border border-transparent rounded-xl text-[15px] font-bold text-white bg-[#00843b] hover:bg-[#007332] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#00B900] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
-            <svg class="w-5 h-5 mr-3" v-if="!isLoading" fill="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 mr-3" fill="currentColor" viewBox="0 0 24 24">
               <path
                 d="M19.365 9.863c.349 0 .63.285.63.631 0 .345-.281.63-.63.63H17.61v1.125h1.755c.349 0 .63.283.63.63 0 .344-.281.629-.63.629h-2.386c-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.63-.63h2.386c.349 0 .63.285.63.63 0 .349-.281.63-.63.63H17.61v1.125h1.755zm-3.855 3.016c0 .27-.174.51-.432.596-.064.021-.133.031-.199.031-.211 0-.391-.09-.51-.25l-2.443-3.317v2.94c0 .344-.279.629-.631.629-.346 0-.626-.285-.626-.629V8.108c0-.27.173-.51.43-.595.06-.023.136-.033.194-.033.195 0 .375.104.495.254l2.462 3.33V8.108c0-.345.282-.63.63-.63.345 0 .63.285.63.63v4.771zm-5.741 0c0 .344-.282.629-.631.629-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.63-.63.346 0 .628.285.628.63v4.771zm-2.466.629H4.917c-.345 0-.63-.285-.63-.629V8.108c0-.345.285-.63.63-.63.348 0 .63.285.63.63v4.141h1.756c.348 0 .629.283.629.63 0 .344-.282.629-.629.629M24 10.314C24 4.943 18.615.572 12 .572S0 4.943 0 10.314c0 4.811 4.27 8.842 10.035 9.686.391.085.923.258 1.058.59.12.301.079.766.038 1.08l-.164 1.02c-.045.301-.24 1.186 1.049.645 1.291-.539 6.916-4.078 9.436-6.975C23.176 14.393 24 12.458 24 10.314"
               />
             </svg>
 
-            <svg
-              v-else
-              class="animate-spin h-5 w-5 text-white mr-3"
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-              ></circle>
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              ></path>
-            </svg>
-            <span v-if="isLoading">登入中...</span>
-            <span v-else>使用 Line 登入</span>
+            <span>使用 LINE 登入</span>
           </button>
 
+          <p v-if="isDevelopment" class="border-t border-gray-200 pt-4 text-center text-xs font-bold text-gray-500">開發測試</p>
           <button
             v-if="isDevelopment"
             @click="mockLoginUser1"
             :disabled="isLoading"
-            class="w-full flex justify-between items-center px-4 py-3 border border-blue-300 rounded-md shadow-sm text-sm font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            class="w-full flex flex-wrap gap-1 justify-between items-center px-3 py-3 border border-blue-300 rounded-xl text-sm font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             <div class="flex items-center">
               <span
@@ -176,7 +88,7 @@
             v-if="isDevelopment"
             @click="mockLoginUser2"
             :disabled="isLoading"
-            class="w-full flex justify-between items-center px-4 py-3 border border-green-300 rounded-md shadow-sm text-sm font-medium text-green-700 bg-green-50 hover:bg-green-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            class="w-full flex flex-wrap gap-1 justify-between items-center px-3 py-3 border border-green-300 rounded-xl text-sm font-bold text-green-700 bg-green-50 hover:bg-green-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             <div class="flex items-center">
               <span
@@ -189,22 +101,10 @@
           </button>
         </div>
 
-        <!-- 說明文字 -->
-        <div class="mt-6">
-          <div class="relative">
-            <div class="absolute inset-0 flex items-center">
-              <div class="w-full border-t border-gray-200" />
-            </div>
-            <div class="relative flex justify-center text-sm">
-              <span class="px-4 bg-white text-gray-400 font-medium">說明</span>
-            </div>
-          </div>
-
-          <div class="mt-6 text-center">
-            <p class="text-sm text-gray-500 leading-relaxed">
-              免登入即可瀏覽揪團。登入後就能報名或發起揪團。
-            </p>
-          </div>
+        <div class="mt-6 border-t border-gray-200 pt-4 text-center text-sm">
+          <router-link to="/matches" class="inline-flex min-h-11 items-center gap-2 font-bold text-primary-700 hover:underline">
+            免登入，先瀏覽揪團 <UiIcon name="arrow" class="size-4" />
+          </router-link>
         </div>
 
         <!-- 錯誤訊息 -->
@@ -217,7 +117,7 @@
           leave-to-class="transform -translate-y-2 opacity-0"
         >
           <div
-            v-if="errorMessage"
+            v-if="errorMessage" role="alert"
             class="mt-4 p-4 bg-red-50 border border-red-100 text-red-600 rounded-xl text-sm flex items-center"
           >
             <svg
@@ -238,9 +138,9 @@
         </transition>
 
         <!-- 載入指示器 -->
-        <div v-if="isLoading" class="mt-4 text-center">
+        <div v-if="isLoading" role="status" class="mt-4 text-center">
           <div class="spinner h-6 w-6 mx-auto"></div>
-          <p class="text-sm text-gray-400 mt-2">正在跳轉到登入頁面...</p>
+          <p class="text-sm text-gray-600 mt-2">登入中…</p>
         </div>
       </div>
 
@@ -248,7 +148,7 @@
       <div class="mt-6 text-center">
         <router-link
           to="/"
-          class="text-sm text-gray-500 hover:text-primary-600 font-medium transition-colors inline-flex items-center"
+          class="inline-flex min-h-11 items-center text-sm font-bold text-gray-600 hover:text-primary-700"
         >
           <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path
@@ -262,7 +162,7 @@
         </router-link>
       </div>
     </div>
-  </div>
+  </main>
 </template>
 
 <script setup lang="ts">
@@ -271,6 +171,7 @@ import { useRouter } from 'vue-router';
 import { LOGIN_REDIRECT_KEY, loginRedirect } from '@/lib/loginRedirect';
 import { useAuthStore } from '@/stores/auth';
 import { useToast } from 'vue-toastification';
+import UiIcon from '@/components/UiIcon.vue';
 
 const router = useRouter();
 const authStore = useAuthStore();

@@ -14,6 +14,8 @@ export interface Match {
     title: string;
     target_count: number;
     store_brand?: string | null;
+    promotion_ends_at?: string | null;
+    metadata?: string | null;
     description?: string;
     location?: {
       id: number;
@@ -59,6 +61,15 @@ export interface MatchQuery {
 export interface MeetingStore {
   name: string;
   address: string;
+}
+
+const matchTimeFormat = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
+export function formatMatchTime(value: string) {
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? matchTimeFormat.format(time) : '未設定';
 }
 
 export function formatMeetingRegion(city?: string | null, district?: string | null) {

@@ -4,7 +4,7 @@ import { Errors } from '../lib/errors';
 import { BUY_ONE_GET_ONE_SQL, MATCH_IS_FULL_SQL } from '../lib/matchCapacity';
 import { getDisputePartners, getReviewPartners, reviewPartnersSql } from '../lib/matchReviews';
 import { nextDay, taipeiDayStart } from '../lib/dates';
-import { activePromotionSql, CURRENT_UTC, matchActivityField } from '../lib/promotions';
+import { activePromotionSql, CURRENT_UTC, matchActivityField, PUBLIC_FEED_SQL } from '../lib/promotions';
 import { normalizeRegionName, districtsForCity, locationRegion } from '../../shared/taiwanRegions';
 import { isMeetingStoreBrand } from '../../shared/meetingStoreBrands';
 
@@ -95,7 +95,7 @@ router.get('/matches', optionalAuthMiddleware, async (c) => {
     throw Errors.validation('limit 必須是 1 到 100 的整數');
   }
 
-  const filters = [`m.status = 'open' AND m.match_time > ${CURRENT_UTC}`];
+  const filters = [`m.status = 'open' AND m.match_time > ${CURRENT_UTC}`, PUBLIC_FEED_SQL];
   const params: (string | number | null)[] = [user?.id ?? null];
 
   if (query.exclude_unpublished_activity === 'true') filters.push('a.unpublished_by_admin = 0');

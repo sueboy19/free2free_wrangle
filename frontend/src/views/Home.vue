@@ -1,341 +1,156 @@
 <template>
-  <div class="min-h-screen">
+  <div>
     <Navigation />
-
-    <!-- 主要內容 -->
-    <main class="max-w-7xl mx-auto px-4 py-5 sm:px-6 sm:py-8 lg:px-8 page-enter-up">
-      <section v-if="!authStore.isAuthenticated" aria-labelledby="home-title"
-        class="mb-6 rounded-3xl border border-amber-200/70 bg-gradient-to-br from-amber-50 to-white p-6 sm:p-9">
-        <h1 id="home-title" class="text-3xl font-bold leading-tight text-gray-950 sm:text-4xl">
-          找個夥伴，一起喝咖啡
-        </h1>
-        <p class="mt-3 max-w-md text-sm leading-relaxed text-gray-700 sm:text-base">
-          瀏覽便利商店咖啡優惠，或先看看附近有哪些揪團。
-        </p>
-        <a href="#coffee-offers"
-          class="mt-5 inline-flex min-h-11 items-center rounded-full bg-amber-800 px-5 text-sm font-semibold text-white hover:bg-amber-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800">
-          看咖啡優惠
-        </a>
-        <router-link to="/matches" class="ml-3 inline-flex min-h-11 items-center text-sm font-semibold text-amber-900 underline underline-offset-4">瀏覽揪團</router-link>
-      </section>
-      <h1 v-else class="mb-5 text-2xl font-bold text-gray-900 sm:text-3xl">
-        歡迎回來，<span class="text-gradient">{{ authStore.user?.name }}</span>！
-      </h1>
-
-      <section id="coffee-offers" aria-labelledby="coffee-offers-title"
-        class="mb-8 scroll-mt-20 rounded-3xl border border-gray-200 bg-white p-4 shadow-soft sm:p-7">
-        <h2 id="coffee-offers-title" class="mb-4 text-2xl font-bold text-gray-900">咖啡優惠</h2>
-
-        <p v-if="promotionsLoading" class="text-gray-500" role="status">載入優惠中…</p>
-        <div v-else-if="promotionsError" role="alert">
-          <p class="text-red-600">{{ promotionsError }}</p>
-          <button type="button" class="btn-secondary mt-2" @click="loadCoffeePromotions">重新載入優惠</button>
+    <main class="page-width pb-16 pt-4 sm:pt-7">
+      <section class="hero" aria-labelledby="home-title">
+        <div class="hero-copy">
+          <h1 v-if="!authStore.isAuthenticated" id="home-title" class="headline">
+            找個夥伴，<br />
+            <span class="relative text-[#db4c10]">一起喝咖啡<svg viewBox="0 0 56 52" aria-hidden="true"
+              class="absolute -right-[.82em] top-0 w-[.76em]" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="6">
+              <path d="m7 22 7-16m6 26 19-14m-13 27 23-1" />
+            </svg></span>
+          </h1>
+          <h1 v-else id="home-title" class="welcome">
+            歡迎回來，<br /><span class="text-primary-600">{{ authStore.user?.name }}</span>
+          </h1>
+          <p class="mt-4 text-sm font-medium leading-relaxed text-gray-700 sm:text-base lg:mt-5 lg:text-lg">
+            超商、超市咖啡優惠，揪人一起喝更划算。
+          </p>
+          <div class="hero-actions">
+            <a v-if="!authStore.isAuthenticated" href="#coffee-offers" class="btn-primary">
+              <UiIcon name="ticket" class="-rotate-12" />看咖啡優惠
+            </a>
+            <router-link v-else to="/matches/create" class="btn-primary">
+              <UiIcon name="plus" />發起揪團
+            </router-link>
+            <router-link to="/matches" class="btn-secondary">
+              <UiIcon name="users" />瀏覽揪團
+            </router-link>
+          </div>
         </div>
-        <p v-else-if="coffeePromotions.length === 0" class="text-gray-500">目前沒有有效的咖啡優惠。</p>
-        <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 sm:gap-5">
-          <article
-            v-for="promo in visiblePromotions"
-            :key="promo.id"
-            :aria-labelledby="`offer-title-${promo.id}`"
-            class="flex min-w-0 flex-col rounded-2xl border border-gray-200 bg-white p-4 sm:p-5"
-          >
-            <div class="mb-2">
-              <span
-                class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
-                :class="promo.store_brand === '7-11' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'"
-              >
-                {{ promo.store_brand === 'familymart' ? '全家' : promo.store_brand }}
+        <img src="/coffee-friends.webp" width="1752" height="898" alt="" fetchpriority="high" class="hero-art" />
+      </section>
+
+      <MatchGuide v-if="!authStore.isAuthenticated" />
+      <CoffeeOffers class="mt-8 sm:mt-10" />
+
+      <section v-if="authStore.isAuthenticated" class="mt-12" aria-labelledby="featured-heading">
+        <div class="mb-5 flex flex-wrap items-center justify-between gap-2">
+          <h2 id="featured-heading" class="flex items-center gap-2 text-2xl font-extrabold">
+            <UiIcon name="users" class="size-7 text-primary-600" />推薦揪團
+          </h2>
+          <router-link to="/matches" class="inline-flex min-h-11 items-center gap-2 font-bold text-primary-700">
+            查看全部 <UiIcon name="arrow" />
+          </router-link>
+        </div>
+        <div v-if="loading" class="flex justify-center gap-3 py-10" role="status">
+          <div class="spinner size-6"></div>載入揪團中…
+        </div>
+        <div v-else-if="error" class="card text-center" role="alert">
+          <p class="mb-3">{{ error }}</p>
+          <button class="btn-secondary" @click="loadMatches"><UiIcon name="refresh" />重試</button>
+        </div>
+        <div v-else-if="!featuredMatches.length" class="card text-center">
+          <p class="mb-4 text-gray-600">暫無可用的揪團</p>
+          <router-link to="/matches/create" class="btn-secondary">發起第一個揪團</router-link>
+        </div>
+        <div v-else class="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          <article v-for="match in featuredMatches" :key="match.id" class="card flex flex-col">
+            <div class="mb-3 flex items-start justify-between gap-2">
+              <h3 class="text-lg font-bold">{{ match.activity?.title || '未知活動' }}</h3>
+              <span class="badge shrink-0" :class="match.is_full ? 'badge-warning' : 'badge-success'">
+                {{ match.is_full ? '已額滿' : '進行中' }}
               </span>
             </div>
-            <h3 :id="`offer-title-${promo.id}`" class="mb-2 break-words text-base font-bold leading-snug text-gray-900">
-              {{ promo.name }}
-            </h3>
-            <p class="mb-4 text-sm text-gray-600">
-              <span v-if="promo.deal" class="block font-semibold">{{ promo.deal }}</span>
-              <span v-if="promo.schedule" class="block">{{ promo.schedule }}</span>
-              <span v-if="promo.deadline" class="block">有效期限 {{ promo.deadline }}</span>
-              <span v-if="!promo.schedule && !promo.deadline">來源未提供優惠期限</span>
-            </p>
-            <router-link
-              :to="`/matches/create?activity_id=${promo.id}`"
-              :aria-describedby="`offer-title-${promo.id}`"
-              class="mt-auto flex min-h-11 w-full items-center justify-center rounded-xl bg-amber-800 px-3 text-center text-sm font-semibold text-white hover:bg-amber-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800"
-            >
-              {{ authStore.isAuthenticated ? '用這個優惠揪團' : '登入後用這個優惠揪團' }}
-            </router-link>
+            <p class="mb-4 line-clamp-2 text-sm text-gray-600">{{ match.activity?.description }}</p>
+            <div class="mt-auto space-y-2 text-sm text-gray-600">
+              <p class="flex items-center gap-2"><UiIcon name="clock" />{{ formatMatchTime(match.match_time) }}</p>
+              <p class="flex items-center gap-2">
+                <UiIcon name="pin" />{{ match.activity?.location?.name || formatMeetingRegion(match.meeting_city, match.meeting_district) }}
+              </p>
+            </div>
+            <router-link :to="`/matches/${match.id}`" class="btn-secondary mt-5 text-sm">查看詳情</router-link>
           </article>
         </div>
-        <button v-if="visibleOffers < displayedPromotions.length" type="button" class="btn-secondary mt-5"
-          @click="visibleOffers += 6">
-          顯示更多優惠
-        </button>
       </section>
-
-      <!-- 已登入狀態 -->
-      <div v-if="authStore.isAuthenticated">
-        <!-- 快速操作 -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
-          <div class="card-elevated group">
-            <div
-              class="w-14 h-14 bg-gradient-to-br from-primary-400 to-primary-600 rounded-2xl flex items-center justify-center mb-4 shadow-lg group-hover:scale-110 transition-transform"
-            >
-              <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                />
-              </svg>
-            </div>
-            <h3 class="text-xl font-bold text-gray-900 mb-2">瀏覽揪團</h3>
-            <p class="text-gray-500 mb-6">依地區和日期尋找合適的揪團</p>
-            <router-link to="/matches" class="btn-primary w-full text-center block">
-              立即瀏覽
-            </router-link>
-          </div>
-
-          <div class="card-elevated group">
-            <div
-              class="w-14 h-14 bg-gradient-to-br from-accent-coral to-accent-pink rounded-2xl flex items-center justify-center mb-4 shadow-lg group-hover:scale-110 transition-transform"
-            >
-              <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M12 4v16m8-8H4"
-                />
-              </svg>
-            </div>
-            <h3 class="text-xl font-bold text-gray-900 mb-2">發起揪團</h3>
-            <p class="text-gray-500 mb-6">發起一個新的揪團活動，邀請他人一起參與</p>
-            <router-link to="/matches/create" class="btn-accent w-full text-center block">
-              發起揪團
-            </router-link>
-          </div>
-
-          <div class="card-elevated group">
-            <div
-              class="w-14 h-14 bg-gradient-to-br from-accent-mint to-teal-500 rounded-2xl flex items-center justify-center mb-4 shadow-lg group-hover:scale-110 transition-transform"
-            >
-              <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"
-                />
-              </svg>
-            </div>
-            <h3 class="text-xl font-bold text-gray-900 mb-2">我的揪團</h3>
-            <p class="text-gray-500 mb-6">查看我參與的揪團，管理我的活動記錄</p>
-            <router-link to="/my-matches" class="btn-primary w-full text-center block">
-              查看揪團
-            </router-link>
-          </div>
-        </div>
-
-        <!-- 今日揪團預覽 -->
-        <div class="card-elevated">
-          <div class="flex items-center justify-between mb-6">
-            <div>
-              <h3 class="text-2xl font-bold text-gray-900">今日推薦揪團</h3>
-              <p class="text-gray-500 mt-1">精選適合您的揪團活動</p>
-            </div>
-            <router-link
-              to="/matches"
-              class="text-primary-600 hover:text-primary-700 font-medium flex items-center transition-colors"
-            >
-              查看全部
-              <svg class="w-4 h-4 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M9 5l7 7-7 7"
-                />
-              </svg>
-            </router-link>
-          </div>
-
-          <div v-if="matchesLoading" class="text-center py-12">
-            <div class="spinner h-10 w-10 mx-auto"></div>
-            <p class="text-gray-400 mt-4">載入中...</p>
-          </div>
-
-          <div v-else-if="featuredMatches.length === 0" class="text-center py-12">
-            <div
-              class="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4"
-            >
-              <svg
-                class="w-8 h-8 text-gray-400"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"
-                />
-              </svg>
-            </div>
-            <p class="text-gray-500 text-lg">暫無可用的揪團</p>
-            <router-link to="/matches/create" class="btn-primary mt-4 inline-block">
-              發起第一個揪團
-            </router-link>
-          </div>
-
-          <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            <div
-              v-for="(match, index) in featuredMatches"
-              :key="match.id"
-              class="group bg-gray-50 rounded-2xl p-5 hover:bg-white hover:shadow-lg transition-all duration-300 border border-transparent hover:border-gray-100"
-              :style="{ animationDelay: `${index * 100}ms` }"
-            >
-              <div class="flex items-start justify-between mb-3">
-                <h4
-                  class="font-bold text-gray-900 text-lg group-hover:text-primary-600 transition-colors"
-                >
-                  {{ match.activity?.title }}
-                </h4>
-                <span class="badge badge-primary">{{
-                  match.status === 'open' ? '進行中' : '已結束'
-                }}</span>
-              </div>
-              <p class="text-gray-500 text-sm mb-4 line-clamp-2">
-                {{ match.activity?.description }}
-              </p>
-              <div class="space-y-2 text-sm text-gray-400 mb-4">
-                <div class="flex items-center">
-                  <svg
-                    class="w-4 h-4 mr-2 text-primary-400"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-                    />
-                  </svg>
-                  {{ formatDate(match.match_time) }}
-                </div>
-                <div class="flex items-center">
-                  <svg
-                    class="w-4 h-4 mr-2 text-primary-400"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
-                    />
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
-                    />
-                  </svg>
-                  {{ match.activity?.location?.name || formatMeetingRegion(match.meeting_city, match.meeting_district) }}
-                </div>
-              </div>
-              <router-link
-                :to="`/matches/${match.id}`"
-                class="block w-full py-2.5 text-center text-sm font-semibold text-primary-600 bg-primary-50 rounded-xl hover:bg-primary-100 transition-colors"
-              >
-                查看詳情
-              </router-link>
-            </div>
-          </div>
-        </div>
-      </div>
     </main>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue';
+import { onMounted, ref } from 'vue';
 import { useAuthStore } from '@/stores/auth';
-import { formatMeetingRegion, type Match } from '@/lib/matches';
-import { sortByPromotionValue } from '@/lib/promotionOrder';
-import { groupRecurringActivities, readPromotionMetadata } from '@/lib/recurringActivities';
-import { format } from 'date-fns';
-import { zhTW } from 'date-fns/locale';
-import ApiService, { type CoffeePromotion } from '@/services/api';
+import { formatMatchTime, formatMeetingRegion, type Match } from '@/lib/matches';
+import ApiService from '@/services/api';
 import Navigation from '@/components/Navigation.vue';
+import UiIcon from '@/components/UiIcon.vue';
+import MatchGuide from '@/components/MatchGuide.vue';
+import CoffeeOffers from '@/components/CoffeeOffers.vue';
 
 const authStore = useAuthStore();
 const featuredMatches = ref<Match[]>([]);
-const matchesLoading = ref(false);
+const loading = ref(true);
+const error = ref('');
 
-// 咖啡促銷
-const coffeePromotions = ref<CoffeePromotion[]>([]);
-const promotionsLoading = ref(true);
-const promotionsError = ref('');
-const visibleOffers = ref(6);
-
-const promotionDateFormat = new Intl.DateTimeFormat('zh-TW', {
-  timeZone: 'Asia/Taipei', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-});
-const displayedPromotions = computed(() => {
-  const { items } = groupRecurringActivities(coffeePromotions.value);
-  return sortByPromotionValue(items, ({ activity }) => activity).map(({ activity, name, monthlyDay }) => {
-    const end = activity.promotion_ends_at ? Date.parse(activity.promotion_ends_at) : NaN;
-    const dealType = readPromotionMetadata(activity.metadata)?.deal_type;
-    const deal = typeof dealType === 'string' ? dealType.trim() : '';
-    return {
-      ...activity,
-      name,
-      deal: name.includes(deal) ? '' : deal,
-      schedule: monthlyDay ? `每月 ${monthlyDay} 號` : null,
-      deadline: Number.isFinite(end) ? promotionDateFormat.format(end - 1) : null,
-    };
-  });
-});
-const visiblePromotions = computed(() => displayedPromotions.value.slice(0, visibleOffers.value));
-
-const loadCoffeePromotions = async () => {
-  promotionsLoading.value = true;
-  promotionsError.value = '';
+async function loadMatches() {
+  loading.value = true;
+  error.value = '';
   try {
-    const { data } = await ApiService.getCoffeePromotions();
-    coffeePromotions.value = data.data;
-  } catch (error) {
-    promotionsError.value = error instanceof Error ? error.message : '載入咖啡優惠失敗';
+    const { data } = await ApiService.getMatches({ limit: 6, exclude_unpublished_activity: true });
+    featuredMatches.value = data.data;
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '載入推薦揪團失敗';
   } finally {
-    promotionsLoading.value = false;
+    loading.value = false;
   }
-};
+}
 
-// 格式化日期
-const formatDate = (date: string | number) => {
-  if (!date) return '未設定';
-  const d = new Date(date);
-  if (isNaN(d.getTime())) return '未設定';
-  return format(d, 'MM月dd日 HH:mm', { locale: zhTW });
-};
-
-onMounted(async () => {
-  void loadCoffeePromotions();
-  if (authStore.isAuthenticated) {
-    matchesLoading.value = true;
-    try {
-      const { data } = await ApiService.getMatches({ limit: 6, exclude_unpublished_activity: true });
-      featuredMatches.value = data.data;
-    } catch (error) {
-      console.error('載入推薦揪團失敗:', error);
-    } finally {
-      matchesLoading.value = false;
-    }
-  }
+onMounted(() => {
+  if (authStore.isAuthenticated) void loadMatches();
 });
 </script>
+
+<style scoped>
+.hero {
+  @apply relative isolate flex flex-col overflow-hidden rounded-[24px] bg-[#feeed4] md:justify-center lg:rounded-[32px];
+}
+
+.hero-copy {
+  @apply relative z-10 px-2 pb-2 pt-7 text-center md:px-[5.5%] md:py-9 md:text-left;
+}
+
+.headline {
+  @apply text-[clamp(2.35rem,10vw,3.25rem)] font-black leading-[1.17] tracking-[.015em] md:text-[clamp(2.8rem,5vw,4rem)];
+}
+
+.welcome {
+  @apply text-3xl font-black leading-tight md:w-[48%] lg:text-[2.8rem];
+}
+
+.hero-actions {
+  @apply mt-5 flex flex-wrap justify-center gap-2.5 md:justify-start lg:mt-7 lg:gap-4;
+}
+
+.hero-actions > a {
+  @apply rounded-full px-4 text-sm sm:px-6 sm:text-base lg:min-h-[52px] lg:px-7;
+}
+
+.hero-actions .btn-secondary {
+  @apply border-[#bda587] bg-[#fffaf1] hover:bg-white;
+}
+
+.hero-art {
+  @apply pointer-events-none mt-2 w-[111%] max-w-none self-end md:absolute md:bottom-0 md:right-0 md:mt-0 md:h-[92%] md:w-[58%];
+  mask-image: linear-gradient(to right, transparent, black 17%);
+}
+
+@media (min-width: 768px) {
+  .hero { min-height: clamp(320px, 31vw, 388px); }
+  .hero-art { max-height: 29vw; }
+}
+
+@media (max-width: 359px) {
+  .hero-actions > a { @apply gap-1 px-3; }
+}
+</style>

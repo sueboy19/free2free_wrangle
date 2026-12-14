@@ -3,17 +3,21 @@
     <!-- 導航列 -->
     <Navigation />
 
-    <!-- 主要內容 -->
-    <main class="max-w-7xl mx-auto px-4 py-5 sm:px-6 sm:py-8 lg:px-8 page-enter-up">
-      <!-- 頁面標題 -->
-      <div class="mb-5 sm:mb-7">
-        <h1 class="text-3xl font-bold text-gray-900 mb-2">揪團列表</h1>
+    <main class="page-width py-6 sm:py-10">
+      <div class="mb-5 flex items-center justify-between gap-3 sm:mb-7">
+        <div>
+          <h1 class="text-2xl font-black sm:text-3xl">揪團列表</h1>
+          <p class="mt-2 text-sm text-gray-600 sm:text-base">依地區和日期找夥伴</p>
+        </div>
+        <router-link to="/matches/create" class="btn-primary rounded-full px-4 text-sm sm:px-6 sm:text-base"
+          :class="{ 'md:hidden': !authStore.isAuthenticated }">
+          <UiIcon name="plus" />發起揪團
+        </router-link>
       </div>
 
       <!-- 搜尋和篩選 -->
-      <section aria-label="揪團篩選"
-        class="mb-5 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
-        <div class="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+      <section aria-label="揪團篩選" class="mb-4">
+        <div class="grid grid-cols-2 gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-card sm:p-6 md:grid-cols-4 md:gap-4 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
           <div class="col-span-2 min-w-0 md:col-span-1">
             <label for="match-search" class="label">搜尋</label>
             <div class="relative">
@@ -23,22 +27,10 @@
                 v-model="searchQuery"
                 maxlength="120"
                 type="text"
-                class="input pl-10"
+                class="input pl-10 sm:pl-10"
                 placeholder="搜尋活動標題或描述"
               />
-              <svg
-                class="w-5 h-5 text-gray-400 absolute left-3 top-3.5"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                />
-              </svg>
+              <UiIcon name="search" class="pointer-events-none absolute left-3 top-3.5 text-gray-500" />
             </div>
           </div>
           <MeetingRegionFields v-model:city="selectedCity" v-model:district="selectedDistrict" />
@@ -47,7 +39,7 @@
             <input id="match-date" v-model="selectedDate" type="date" class="input h-12 min-w-0 px-2 sm:px-4" />
           </div>
         </div>
-        <div class="mt-3 flex min-h-11 items-center justify-between gap-3">
+        <div class="mt-3 flex items-center justify-between gap-3" :class="{ 'min-h-11': hasFilters || matches.length }">
           <p role="status" class="text-sm text-gray-600">
             <span v-if="!isLoading && matches.length">已顯示 {{ matches.length }} 筆揪團</span>
           </p>
@@ -61,152 +53,40 @@
       <!-- 載入狀態 -->
       <div v-if="isLoading" class="py-12 text-center" role="status">
         <div class="spinner h-12 w-12 mx-auto"></div>
-        <p class="text-gray-400 mt-4">載入揪團中...</p>
+        <p class="mt-4 text-gray-600">載入揪團中…</p>
       </div>
 
       <!-- 揪團列表 -->
-      <div v-else-if="!loadError && matches.length === 0" class="py-10 text-center sm:py-14">
-        <div
-          class="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-gray-100"
-        >
-          <svg
-            class="h-6 w-6 text-gray-500"
-            aria-hidden="true"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-            />
-          </svg>
-        </div>
+      <div v-else-if="!loadError && matches.length === 0" class="py-6 text-center sm:py-10">
+        <CoffeeCup class="mx-auto mb-4 w-28" />
         <p class="mb-4 text-lg text-gray-600" role="status">{{ hasFilters ? '沒有符合條件的揪團' : '暫無可用的揪團' }}</p>
         <button v-if="hasFilters" type="button" class="btn-secondary" @click="clearFilters">查看全部揪團</button>
-        <router-link v-else to="/matches/create" class="btn-primary inline-flex items-center">
-          <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M12 4v16m8-8H4"
-            />
-          </svg>
-          發起第一個揪團
+        <router-link v-else to="/matches/create" class="btn-secondary">
+          <UiIcon name="plus" />發起第一個揪團
         </router-link>
       </div>
 
       <div v-else-if="matches.length" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        <div
-          v-for="(match, index) in matches"
-          :key="match.id"
-          :class="[
-            'card group hover:-translate-y-1',
-            isMyMatch(match)
-              ? 'ring-2 ring-primary-200 bg-gradient-to-br from-primary-50/50 to-white'
-              : '',
-          ]"
-          :style="{ animationDelay: `${index * 50}ms` }"
-        >
-          <!-- 自己的揪團標記 -->
-          <div v-if="isMyMatch(match)" class="flex items-center justify-between mb-3">
-            <span class="badge badge-primary">
-              <svg class="mr-1.5 w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
-                <path
-                  fill-rule="evenodd"
-                  d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                  clip-rule="evenodd"
-                />
-              </svg>
-              你的揪團
+        <article v-for="match in matches" :key="match.id"
+          class="card flex flex-col transition-shadow hover:shadow-card-hover"
+          :class="{ 'border-primary-300': isMyMatch(match) }">
+          <div class="mb-4 flex flex-1 flex-col">
+            <span v-if="isMyMatch(match)" class="badge-primary mb-3 self-start">
+              <UiIcon name="check" class="mr-1 size-4" />你的揪團
             </span>
-          </div>
-
-          <!-- 活動資訊 -->
-          <div class="mb-4">
-            <h3
-              class="text-xl font-bold text-gray-900 mb-2 group-hover:text-primary-600 transition-colors"
-            >
-              {{ match.activity?.title || '未知活動' }}
-            </h3>
-            <p class="text-gray-500 text-sm mb-4 line-clamp-2">
-              {{ match.activity?.description }}
-            </p>
-
-            <!-- 資訊列表 -->
-            <div class="space-y-2">
-              <div class="flex items-center text-sm text-gray-500">
-                <div class="w-8 h-8 rounded-lg bg-primary-50 flex items-center justify-center mr-3">
-                  <svg
-                    class="w-4 h-4 text-primary-500"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
-                    />
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
-                    />
-                  </svg>
-                </div>
+            <h3 class="mb-2 text-xl font-extrabold">{{ match.activity?.title || '未知活動' }}</h3>
+            <p class="mb-4 line-clamp-2 text-sm text-gray-600">{{ match.activity?.description }}</p>
+            <PromotionDeadline v-if="match.activity" :ends-at="match.activity.promotion_ends_at" :metadata="match.activity.metadata" class="mb-4" />
+            <div class="match-info">
+              <div>
+                <UiIcon name="pin" />
                 <div class="min-w-0">
                   <div>{{ formatMeetingRegion(match.meeting_city, match.meeting_district) }}</div>
                   <div v-if="!match.activity?.store_brand && match.activity?.location?.name" class="truncate text-xs">{{ match.activity.location.name }}</div>
                 </div>
               </div>
-
-              <div class="flex items-center text-sm text-gray-500">
-                <div
-                  class="w-8 h-8 rounded-lg bg-accent-coral/10 flex items-center justify-center mr-3"
-                >
-                  <svg
-                    class="w-4 h-4 text-accent-coral"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-                    />
-                  </svg>
-                </div>
-                <span>{{ formatDate(match.match_time) }}</span>
-              </div>
-
-              <div class="flex items-center text-sm text-gray-500">
-                <div
-                  class="w-8 h-8 rounded-lg bg-accent-mint/10 flex items-center justify-center mr-3"
-                >
-                  <svg
-                    class="w-4 h-4 text-accent-mint"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-                    />
-                  </svg>
-                </div>
-                <span>主揪: {{ match.organizer?.name || '未知' }}</span>
-              </div>
+              <div><UiIcon name="clock" />{{ formatMatchTime(match.match_time) }}</div>
+              <div><UiIcon name="user" />主揪 {{ match.organizer?.name || '未知' }}</div>
             </div>
           </div>
 
@@ -214,25 +94,20 @@
           <div class="flex space-x-3 pt-4 border-t border-gray-100" v-if="match.id">
             <router-link
               :to="`/matches/${match.id}`"
-              class="flex-1 py-2.5 text-center text-sm font-semibold rounded-xl transition-colors"
-              :class="
-                isMyMatch(match)
-                  ? 'bg-primary-100 text-primary-700 hover:bg-primary-200'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-              "
+              class="btn-secondary flex-1 px-2 py-2 text-sm"
             >
               查看詳情
             </router-link>
             <router-link
               v-if="!authStore.isAuthenticated && !match.is_full"
               :to="joinLoginRoute(match.id)"
-              class="btn-primary flex-1 text-center text-sm"
+              class="btn-primary flex-1 px-2 py-2 text-sm"
             >登入後報名</router-link>
             <button
               v-else-if="!isMyMatch(match) && !match.participation_status && !match.is_full"
               @click="joinMatch(match.id)"
               :disabled="joiningMatches.has(match.id)"
-              class="flex-1 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white font-semibold py-2.5 rounded-xl text-sm transition-all duration-200 shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
+              class="btn-primary flex-1 px-2 py-2 text-sm"
             >
               {{ joiningMatches.has(match.id) ? '加入中...' : '報名揪團' }}
             </button>
@@ -253,10 +128,12 @@
               {{ participationLabel(match.participation_status) }}
             </span>
           </div>
-        </div>
+        </article>
       </div>
-      <div v-if="loadError" class="mt-8 text-center" role="alert">
-        <p class="text-red-600">{{ loadError }}</p>
+      <div v-if="loadError" class="card mt-6 text-center" role="alert">
+        <CoffeeCup class="mx-auto mb-4 w-24" />
+        <p class="mb-2 font-bold">暫時無法載入揪團</p>
+        <p class="text-sm text-gray-600">{{ loadError }}</p>
         <button type="button" class="btn-secondary mt-3" @click="loadPage(matches.length ? nextCursor : null)">
           重試
         </button>
@@ -273,7 +150,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { participationLabel } from '@/lib/participation';
-import { formatMeetingRegion, type Match } from '@/lib/matches';
+import CoffeeCup from '@/components/CoffeeCup.vue';
+import PromotionDeadline from '@/components/PromotionDeadline.vue';
+import UiIcon from '@/components/UiIcon.vue';
+import { formatMatchTime, formatMeetingRegion, type Match } from '@/lib/matches';
 import { joinLoginRoute } from '@/lib/loginRedirect';
 import { useAuthStore } from '@/stores/auth';
 import ApiService, { ApiError } from '@/services/api';
@@ -300,12 +180,6 @@ const hasFilters = computed(() => Boolean(keyword.value || selectedCity.value ||
 let pendingRequest: AbortController | undefined;
 
 const isMyMatch = (match: Match) => match.organizer_id === authStore.user?.id;
-
-const matchDateFormat = new Intl.DateTimeFormat('zh-TW', {
-  timeZone: 'Asia/Taipei', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-});
-const formatDate = (date: string) => Number.isFinite(Date.parse(date))
-  ? matchDateFormat.format(new Date(date)) : '未設定';
 
 async function loadPage(cursor: string | null) {
   pendingRequest?.abort();
@@ -384,3 +258,15 @@ watch([keyword, selectedCity, selectedDistrict, selectedDate, () => authStore.us
 
 onBeforeUnmount(() => pendingRequest?.abort());
 </script>
+
+<style scoped>
+.match-info {
+  @apply mt-auto space-y-3 text-sm text-gray-600;
+}
+.match-info > div {
+  @apply flex items-center gap-3;
+}
+.match-info svg {
+  @apply text-primary-600;
+}
+</style>

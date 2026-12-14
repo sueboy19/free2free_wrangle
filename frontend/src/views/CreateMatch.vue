@@ -6,9 +6,9 @@
     <!-- 主要內容 -->
     <main class="max-w-3xl mx-auto py-8 px-4 sm:px-6 lg:px-8 page-enter-up">
       <!-- 頁面標題 -->
-      <div class="mb-8">
-        <h1 class="text-3xl font-bold text-gray-900 mb-2">發起揪團</h1>
-        <p class="text-gray-500 text-lg">發起一個新的揪團活動</p>
+      <div class="mb-6">
+        <h1 class="mb-2 text-2xl font-black sm:text-3xl">發起揪團</h1>
+        <p class="text-sm text-gray-600 sm:text-base">選好活動，再約定見面的時間和地點。</p>
       </div>
 
       <!-- 創建表單 -->
@@ -43,11 +43,12 @@
                   </option>
                 </optgroup>
               </select>
+              <PromotionDeadline v-if="selectedActivity" :ends-at="selectedActivity.promotion_ends_at" :metadata="selectedActivity.metadata" class="mt-3" />
               <p class="text-sm text-gray-500 mt-1">如果沒有適合的活動，請先聯繫管理員創建。</p>
             </div>
           </div>
 
-          <fieldset v-if="selectedActivity" class="mb-6 space-y-3">
+          <fieldset v-if="selectedActivity" class="mb-6 min-w-0 space-y-3">
             <legend class="label">{{ selectedActivity.store_brand ? '確認見面門市' : '見面地區' }}</legend>
             <div class="grid grid-cols-2 gap-3">
               <MeetingRegionFields v-model:city="formData.meeting_city" v-model:district="formData.meeting_district" required />
@@ -90,15 +91,15 @@
           </div>
 
           <!-- 預覽 -->
-          <div v-if="selectedActivity" class="mb-6 p-4 bg-gray-50 rounded-lg">
+          <div v-if="selectedActivity" class="mb-6 rounded-xl border border-primary-100 bg-primary-50 p-4">
             <h3 class="font-semibold text-gray-900 mb-2">揪團預覽</h3>
             <div class="space-y-2 text-sm">
-              <p class="flex items-center">
-                <span class="font-medium mr-2">活動：</span>
+              <p>
+                <span class="mr-2 font-medium">活動：</span>
                 <span v-if="selectedActivity.store_brand" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium mr-2"
                   :class="selectedActivity.store_brand === '7-11' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'"
                 >
-                  {{ isMeetingStoreBrand(selectedActivity.store_brand) ? meetingStoreBrandLabels[selectedActivity.store_brand] : selectedActivity.store_brand }}
+                  {{ isActivityBrand(selectedActivity.store_brand) ? activityBrandLabels[selectedActivity.store_brand] : selectedActivity.store_brand }}
                 </span>
                 {{ selectedActivity.title }}
               </p>
@@ -155,10 +156,10 @@
 
           <!-- 提交按鈕 -->
           <div class="flex space-x-4 pt-4">
-            <button type="submit" :disabled="isSubmitting || isLoading || !selectedActivity" class="flex-1 btn-accent py-4 text-lg">
+            <button type="submit" :disabled="isSubmitting || isLoading || !selectedActivity" class="btn-accent flex-1 px-3 py-3 sm:text-lg">
               {{ isSubmitting ? '發起中...' : '發起揪團' }}
             </button>
-            <router-link to="/matches" class="flex-1 btn-secondary text-center py-4 text-lg">
+            <router-link to="/matches" class="btn-secondary flex-1 px-3 py-3 sm:text-lg">
               取消
             </router-link>
           </div>
@@ -179,9 +180,10 @@ import { groupRecurringActivities, readPromotionMetadata } from '@/lib/recurring
 import ApiService, { type Activity } from '@/services/api';
 import { useToast } from 'vue-toastification';
 import Navigation from '@/components/Navigation.vue';
+import PromotionDeadline from '@/components/PromotionDeadline.vue';
 import MeetingRegionFields from '@/components/MeetingRegionFields.vue';
 import MeetingStorePicker from '@/components/MeetingStorePicker.vue';
-import { isMeetingStoreBrand, meetingStoreBrandLabels } from '../../../shared/meetingStoreBrands';
+import { isActivityBrand, activityBrandLabels, isMeetingStoreBrand } from '../../../shared/meetingStoreBrands';
 
 const router = useRouter();
 const route = useRoute();
@@ -190,26 +192,27 @@ const toast = useToast();
 const activities = ref<Activity[]>([]);
 type ActivityOption = { id: number; nameParts: { text: string; style?: string }[]; offer: string; location: string };
 const activityGroups = computed(() => {
-  const groups = new Map(Object.entries({ ...meetingStoreBrandLabels, other: '其他活動' })
+  const groups = new Map(Object.entries({ ...activityBrandLabels, other: '其他活動' })
     .map(([brand, label]) => [brand, { brand, label, activities: [] as ActivityOption[] }]));
 
   for (const activity of sortByPromotionValue(activities.value, (activity) => activity)) {
     const brand = activity.store_brand;
-    const key = isMeetingStoreBrand(brand) ? brand : 'other';
+    const key = isActivityBrand(brand) ? brand : 'other';
     const brandPrefix = `[${key}] `;
     const title = key !== 'other' && activity.title.startsWith(brandPrefix)
       ? activity.title.slice(brandPrefix.length)
       : activity.title;
     const bundle = brand ? title.match(/^(.+?)\s*(\d+\s*杯\s*送\s*\d+\s*杯)$/u) : null;
-    const dealType = readPromotionMetadata(activity.metadata)?.deal_type;
+    const metadata = readPromotionMetadata(activity.metadata);
+    const dealType = metadata?.deal_type;
     const deal = typeof dealType === 'string' ? dealType.trim() : '';
-    const offer = [...new Set([bundle?.[2], deal].filter(Boolean))].join(' · ');
+    const offer = [...new Set([bundle?.[2], deal, metadata?.purchase_channel].filter(Boolean))].join(' · ');
     const name = bundle?.[1] || title;
     groups.get(key)?.activities.push({
       id: activity.id,
       nameParts: brand ? splitActivityProductName(name) : [{ text: name }],
       offer,
-      location: activity.location_name || '未知地點',
+      location: isActivityBrand(key) && !isMeetingStoreBrand(key) ? activityBrandLabels[key] + '門市' : activity.location_name || '未知地點',
     });
   }
 

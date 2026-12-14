@@ -1,6 +1,15 @@
 import type { ActivityIdentity } from '@/services/api';
+import { isHealthGoOffer, isPurchasable } from '../../../shared/promotionAvailability';
 
 interface PromotionMetadata {
+  purchase_channel?: string | null;
+  eligibility?: string | null;
+  source_url?: string | null;
+  purchase_condition?: string | null;
+  purchase_url?: string | null;
+  redemption_end_date?: string | null;
+  redemption_days?: number | null;
+  availability?: string | null;
   product_name?: unknown;
   source?: unknown;
   deal_type?: unknown;
@@ -37,6 +46,7 @@ export function groupRecurringActivities<T extends ActivityIdentity>(activities:
 
   for (const activity of activities) {
     const metadata = readPromotionMetadata(activity.metadata);
+    if (isHealthGoOffer(metadata) || !isPurchasable(metadata)) continue;
     const name = typeof metadata?.product_name === 'string' && metadata.product_name
       ? metadata.product_name
       : activity.title;

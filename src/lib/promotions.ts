@@ -1,12 +1,15 @@
 import { nextDay, taipeiDayStart } from './dates';
 import { Errors } from './errors';
 import type { CoffeePromoItem, CoffeePromoResponse } from '../types';
+import { isHealthGoOffer, isPurchasable, tracksStock } from '../../shared/promotionAvailability';
+import { coffeeValue } from '../../shared/coffeeValue';
 
 const SOURCE = 'coffee-promo-api';
 const FEED_URL = 'https://coffee-promo-api-prod.ffbizs.com/promotions';
 const STORE = { name: '便利商店門市', address: '各門市', latitude: 0, longitude: 0 };
 
 export const CURRENT_UTC = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+export const PUBLIC_FEED_SQL = `(a.promotion_source IS NOT '${SOURCE}' OR a.promotion_enabled = 1)`;
 
 export function promotionWindowSql(at = CURRENT_UTC): string {
   return `(a.promotion_starts_at IS NULL OR a.promotion_starts_at <= ${at})
@@ -52,10 +55,11 @@ interface ImportedPromotion {
   startsAt: string | null;
   endsAt: string | null;
   enabled: number;
+  tracked: boolean;
 }
 
 async function fetchPromotions(): Promise<ImportedPromotion[]> {
-  const offers: ImportedPromotion[] = [];
+  const offers = new Map<string, ImportedPromotion>();
   const seen = new Set<string>();
   let offset = 0;
   let total: number | undefined;
@@ -94,30 +98,52 @@ async function fetchPromotions(): Promise<ImportedPromotion[]> {
           seen.add(key);
           pageCount++;
 
-          if (category !== 'coffee') continue;
+          if (category !== 'coffee' || isHealthGoOffer(item)) continue;
           const name = item.product_name;
           if (typeof name !== 'string' || !name.trim()) throw Errors.upstream('優惠來源缺少咖啡品名');
           const dealType = typeof item.deal_type === 'string' ? item.deal_type : '';
-          if (!name.includes('送') && !dealType.includes('送')) continue;
+          const value = coffeeValue(name, dealType);
+          if (!value) continue;
+          // The legacy Monday rule is a calendar reminder, not a verified store offer.
+          if (item.source === 'recurring' && item.recurring_pattern === 'monday-coffee') continue;
+          const channel = item.purchase_channel || (item.purchase_url ? 'LINE 禮物' :
+            item.source === 'recurring' && brand === 'familymart' ? '全家 APP' : null);
+          const eligibility = item.eligibility || (channel === 'OPENPOINT' ? '行動隨時取，限會員' :
+            channel === '全家 APP' ? '隨買跨店取，限全家會員' : null);
 
           const startsAt = promotionDate(item.start_date);
           const endsAt = promotionDate(item.end_date, true);
           if (startsAt && endsAt && startsAt >= endsAt) throw Errors.upstream('優惠來源回傳無效的有效期間');
 
-          offers.push({
+          const product = name.normalize('NFKC').toLowerCase()
+            .replace(/(?:買)?\d+杯?送\d+杯?|買一送一|\s+/gu, '');
+          const identity = channel
+            ? JSON.stringify([brand, channel, product, value.kind, item.purchase_url || '', startsAt, endsAt])
+            : key;
+          // Official IDs are stable. Never collapse different purchase channels or voucher links.
+          if (offers.has(identity) && item.source !== 'official') continue;
+          offers.set(identity, {
             id: String(id),
             brand,
             title: `[${brand}] ${name}`,
             name,
             startsAt,
             endsAt,
-            enabled: Number(item.status === 'active'),
+            enabled: Number(item.status === 'active' && isPurchasable(item)),
+            tracked: tracksStock(item),
             metadata: JSON.stringify({
               product_name: name,
               deal_type: dealType,
               deal_category: item.deal_category,
               source_url: item.source_url,
               product_category: item.product_category,
+              purchase_channel: channel,
+              eligibility,
+              purchase_condition: item.purchase_condition,
+              purchase_url: item.purchase_url,
+              redemption_end_date: item.redemption_end_date,
+              redemption_days: item.redemption_days,
+              availability: item.availability,
               external_id: id,
               source: item.source,
             }),
@@ -131,13 +157,26 @@ async function fetchPromotions(): Promise<ImportedPromotion[]> {
     offset += pageCount;
   } while (offset < total);
 
-  return offers;
+  return Array.from(offers.values());
+}
+
+// Reuse the previous feed owner only while they still have admin access.
+// An initial manual import establishes ownership without a hard-coded account.
+export async function scheduledPromotionSync(_event: ScheduledController, env: Pick<Cloudflare.Env, 'DB'>) {
+  const owner = await env.DB.prepare(`SELECT a.created_by FROM activities a
+    JOIN users u ON u.id = a.created_by AND u.is_admin = 1
+    WHERE a.promotion_source = ?
+    ORDER BY a.promotion_synced_at DESC, a.id DESC LIMIT 1`).bind(SOURCE).first<{ created_by: number }>();
+  if (!owner) throw new Error('咖啡優惠需要由管理員先匯入一次');
+  const summary = await syncCoffeePromotions(env.DB, owner.created_by);
+  console.log('[coffee-promotions] scheduled sync', summary);
 }
 
 export async function syncCoffeePromotions(db: D1Database, userId: number) {
   const startedAt = new Date().toISOString();
   const runId = crypto.randomUUID();
   const offers = await fetchPromotions();
+  if (!offers.length) throw Errors.upstream('優惠來源未提供任何適用的咖啡優惠，保留上次同步結果');
   const permitted = 'EXISTS (SELECT 1 FROM promotion_feed_sync WHERE source = ? AND run_id = ?)';
   const guard = [SOURCE, runId] as const;
   const syncedAt = new Date().toISOString();
@@ -156,10 +195,15 @@ export async function syncCoffeePromotions(db: D1Database, userId: number) {
   ];
 
   for (const offer of offers) {
+    // If the source loses the product link AND the stock field, keep a tracked
+    // product disabled until a subsequent import can confirm availability.
+    const trackingGuard = offer.tracked ? '' : `AND CASE WHEN json_valid(metadata) THEN
+      json_extract(metadata, '$.purchase_url') IS NULL AND json_extract(metadata, '$.availability') IS NULL
+      ELSE 1 END`;
     operations.push(
       db.prepare(`UPDATE activities SET title = ?, description = ?, metadata = ?, promotion_starts_at = ?,
         promotion_ends_at = ?, promotion_synced_at = ?, promotion_enabled = ?
-        WHERE promotion_source = ? AND store_brand = ? AND promotion_external_id = ? AND ${permitted}`)
+        WHERE promotion_source = ? AND store_brand = ? AND promotion_external_id = ? AND ${permitted} ${trackingGuard}`)
         .bind(offer.title, offer.name, offer.metadata, offer.startsAt, offer.endsAt, syncedAt, offer.enabled,
           SOURCE, offer.brand, offer.id, ...guard),
       db.prepare(`INSERT INTO activities (title, target_count, location_id, description, created_by, store_brand,

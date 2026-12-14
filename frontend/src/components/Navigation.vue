@@ -1,186 +1,107 @@
 <template>
-  <nav class="navbar-glass sticky top-0 z-50">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="flex justify-between h-16">
-        <div class="flex items-center">
-          <router-link
-            to="/"
-            class="text-xl font-bold text-gradient hover:opacity-80 transition-opacity"
-          >
-            買一送一揪團
-          </router-link>
-        </div>
+  <nav class="sticky top-0 z-50 border-b border-gray-200/80 bg-[#fffcf7]" aria-label="主選單" @keydown.esc="closeMenu">
+    <div class="page-width flex h-16 items-center justify-between gap-2 md:h-[76px]">
+      <router-link to="/" aria-label="Free2Free 買一送一揪團" class="flex shrink-0 items-center gap-1.5"
+        @click="menuOpen = false">
+        <img src="/coffee.svg" width="48" height="45" alt="" class="w-10 lg:w-12" />
+        <span class="wordmark">Free<span class="text-primary-500">2</span>Free</span>
+      </router-link>
 
-        <!-- 桌面端導航 -->
-        <div v-if="authStore.isAuthenticated" class="hidden md:flex items-center space-x-2">
-          <router-link
-            to="/matches"
-            :class="[currentPath === '/matches' ? 'nav-link-active' : '', 'nav-link']"
-          >
-            揪團列表
+      <div class="flex items-center gap-3 sm:gap-6 lg:gap-10">
+        <div class="items-center gap-4 lg:gap-8" :class="authStore.isAuthenticated ? 'hidden md:flex' : 'flex'">
+          <router-link v-for="link in links" :key="link.to" :to="link.to" class="nav-link"
+            :class="{ 'hidden md:flex': link.to !== '/matches', 'is-active': isCurrent(link.to) }">
+            {{ link.label }}
           </router-link>
-          <router-link
-            to="/my-matches"
-            :class="[currentPath === '/my-matches' ? 'nav-link-active' : '', 'nav-link']"
-          >
-            我的揪團
-          </router-link>
-          <router-link
-            to="/profile"
-            :class="[currentPath === '/profile' ? 'nav-link-active' : '', 'nav-link']"
-          >
-            個人資料
-          </router-link>
-          <router-link to="/notifications" :class="[currentPath === '/notifications' ? 'nav-link-active' : '', 'nav-link']">
-            站內通知
-          </router-link>
-          <router-link
-            v-if="authStore.isAdmin"
-            to="/admin"
-            :class="[currentPath === '/admin' ? 'nav-link-active' : '', 'nav-link']"
-          >
-            管理後台
-          </router-link>
-          <button @click="authStore.logout" class="btn-secondary text-sm py-2 px-4 ml-2">
-            登出
+        </div>
+        <router-link v-if="!authStore.isAuthenticated" to="/login"
+          class="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-gray-900 px-3 text-sm font-bold text-white transition-colors hover:bg-primary-700 sm:gap-2 sm:px-6 sm:text-base">
+          <UiIcon name="user" class="size-[18px] max-[359px]:hidden" />登入
+        </router-link>
+        <template v-else>
+          <button type="button" class="btn-secondary hidden rounded-full px-4 py-2 text-sm md:inline-flex"
+            @click="authStore.logout">登出</button>
+          <button ref="menuButton" type="button" class="grid size-11 place-items-center rounded-full hover:bg-primary-50 md:hidden"
+            aria-label="選單" aria-controls="mobile-navigation" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">
+            <UiIcon :name="menuOpen ? 'close' : 'menu'" class="size-6" />
           </button>
-        </div>
-
-        <!-- 移動端漢堡選單 -->
-        <div v-if="authStore.isAuthenticated" class="md:hidden flex items-center">
-          <button
-            ref="mobileMenuButton"
-            type="button"
-            @click="mobileMenuOpen = !mobileMenuOpen"
-            class="grid h-11 w-11 place-items-center rounded-full text-gray-600 transition-colors hover:bg-primary-50 hover:text-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-700"
-            aria-label="選單"
-            aria-controls="mobile-navigation"
-            @keydown.esc="closeMobileMenu"
-            :aria-expanded="mobileMenuOpen"
-          >
-            <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                v-if="!mobileMenuOpen"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M4 6h16M4 12h16M4 18h16"
-              />
-              <path
-                v-else
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
-          </button>
-        </div>
-        <div v-if="!authStore.isAuthenticated" class="flex items-center">
-          <router-link to="/matches" class="mr-3 text-sm font-semibold text-primary-700">揪團列表</router-link>
-          <router-link to="/login" class="btn-secondary px-4 py-2 text-sm">登入</router-link>
-        </div>
+        </template>
       </div>
-
-      <!-- 移動端選單 -->
-      <transition
-        enter-active-class="transition duration-200 ease-out"
-        enter-from-class="transform -translate-y-2 opacity-0"
-        enter-to-class="transform translate-y-0 opacity-100"
-        leave-active-class="transition duration-150 ease-in"
-        leave-from-class="transform translate-y-0 opacity-100"
-        leave-to-class="transform -translate-y-2 opacity-0"
-      >
-        <div v-if="authStore.isAuthenticated" v-show="mobileMenuOpen" id="mobile-navigation" class="md:hidden pb-4" @keydown.esc="closeMobileMenu">
-          <div class="space-y-1 bg-white/50 backdrop-blur-lg rounded-2xl p-2 shadow-lg">
-            <router-link
-              to="/matches"
-              @click="mobileMenuOpen = false"
-              :class="[
-                currentPath === '/matches'
-                  ? 'bg-primary-50 text-primary-600'
-                  : 'text-gray-600 hover:bg-gray-50',
-                'block px-4 py-3 rounded-xl text-base font-medium transition-colors',
-              ]"
-            >
-              揪團列表
-            </router-link>
-            <router-link
-              to="/my-matches"
-              @click="mobileMenuOpen = false"
-              :class="[
-                currentPath === '/my-matches'
-                  ? 'bg-primary-50 text-primary-600'
-                  : 'text-gray-600 hover:bg-gray-50',
-                'block px-4 py-3 rounded-xl text-base font-medium transition-colors',
-              ]"
-            >
-              我的揪團
-            </router-link>
-            <router-link
-              to="/profile"
-              @click="mobileMenuOpen = false"
-              :class="[
-                currentPath === '/profile'
-                  ? 'bg-primary-50 text-primary-600'
-                  : 'text-gray-600 hover:bg-gray-50',
-                'block px-4 py-3 rounded-xl text-base font-medium transition-colors',
-              ]"
-            >
-              個人資料
-            </router-link>
-            <router-link to="/notifications" @click="mobileMenuOpen = false"
-              class="block rounded-xl px-4 py-3 text-base font-medium"
-              :class="currentPath === '/notifications' ? 'bg-primary-50 text-primary-600' : 'text-gray-600 hover:bg-gray-50'">
-              站內通知
-            </router-link>
-            <router-link
-              v-if="authStore.isAdmin"
-              to="/admin"
-              @click="mobileMenuOpen = false"
-              :class="[
-                currentPath === '/admin'
-                  ? 'bg-primary-50 text-primary-600'
-                  : 'text-gray-600 hover:bg-gray-50',
-                'block px-4 py-3 rounded-xl text-base font-medium transition-colors',
-              ]"
-            >
-              管理後台
-            </router-link>
-            <button
-              @click="handleLogout"
-              class="w-full text-left text-gray-600 hover:bg-red-50 hover:text-red-600 px-4 py-3 rounded-xl text-base font-medium transition-colors"
-            >
-              登出
-            </button>
-          </div>
-        </div>
-      </transition>
+    </div>
+    <div v-if="authStore.isAuthenticated" v-show="menuOpen" id="mobile-navigation"
+      class="max-h-[calc(100dvh-4rem)] overflow-y-auto border-t border-gray-100 p-3 md:hidden">
+      <router-link v-for="link in links" :key="link.to" :to="link.to"
+        class="block rounded-xl px-4 py-3 font-semibold hover:bg-gray-50"
+        :class="{ 'bg-primary-50 text-primary-700': isCurrent(link.to) }" @click="menuOpen = false">
+        {{ link.label }}
+      </router-link>
+      <button type="button" class="w-full rounded-xl px-4 py-3 text-left font-semibold text-gray-600 hover:bg-red-50"
+        @click="menuOpen = false; authStore.logout()">登出</button>
     </div>
   </nav>
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
+import UiIcon from './UiIcon.vue';
 
 const authStore = useAuthStore();
 const route = useRoute();
+const menuOpen = ref(false);
+const menuButton = ref<HTMLButtonElement | null>(null);
+const links = computed(() => {
+  const items = [
+    { to: '/', label: '首頁' },
+    { to: '/matches', label: '揪團列表' },
+  ];
+  if (authStore.isAuthenticated) {
+    items.push(
+      { to: '/my-matches', label: '我的揪團' },
+      { to: '/profile', label: '個人資料' },
+      { to: '/notifications', label: '站內通知' },
+    );
+    if (authStore.isAdmin) items.push({ to: '/admin', label: '管理後台' });
+  } else {
+    items.push({ to: '/matches/create', label: '發起揪團' });
+  }
+  return items;
+});
 
-const mobileMenuOpen = ref(false);
-const mobileMenuButton = ref<HTMLButtonElement | null>(null);
+function isCurrent(path: string) {
+  return route.path === path || (path === '/matches' && route.name === 'MatchDetails');
+}
 
-const currentPath = computed(() => route.path);
-
-const closeMobileMenu = () => {
-  if (!mobileMenuOpen.value) return;
-  mobileMenuOpen.value = false;
-  mobileMenuButton.value?.focus();
-};
-
-const handleLogout = () => {
-  authStore.logout();
-  mobileMenuOpen.value = false;
-};
+function closeMenu() {
+  if (!menuOpen.value) return;
+  menuOpen.value = false;
+  menuButton.value?.focus();
+}
 </script>
+
+<style scoped>
+.wordmark {
+  @apply text-[21px] font-black tracking-[-0.055em] text-gray-900 sm:text-[25px] lg:text-[29px];
+  font-family: 'Arial Rounded MT Bold', 'Arial Black', system-ui, sans-serif;
+}
+
+.nav-link {
+  @apply relative min-h-11 content-center items-center whitespace-nowrap text-sm font-bold text-gray-700 transition-colors hover:text-primary-600 lg:text-base;
+}
+
+.is-active {
+  @apply text-primary-600;
+}
+
+@media (min-width: 768px) {
+  .is-active::after {
+    content: '';
+    @apply absolute inset-x-1 bottom-0 h-[3px] rounded-full bg-primary-500;
+  }
+}
+
+@media (max-width: 359px) {
+  .wordmark { font-size: 17px; }
+}
+</style>

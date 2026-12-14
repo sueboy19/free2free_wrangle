@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { Errors } from '../lib/errors';
 import { readJsonBody } from '../lib/json';
-import { activePromotionSql, promotionWindowSql, syncCoffeePromotions } from '../lib/promotions';
+import { activePromotionSql, promotionWindowSql, PUBLIC_FEED_SQL, syncCoffeePromotions } from '../lib/promotions';
 import { adminAuthMiddleware } from '../middleware/auth';
 import type { Location, MeetingStoreCatalogEntry } from '../types';
 import { districtsForCity, locationRegion, normalizeRegionName, splitLocationAddress, taiwanCities, taiwanDistricts } from '../../shared/taiwanRegions';
@@ -108,7 +108,7 @@ router.get('/activities', async (c) => {
   c.header('Cache-Control', 'no-store');
   const result = await c.env.DB.prepare(
     `${ACTIVITIES_WITH_DETAILS}
-     WHERE a.unpublished_by_admin = 0
+     WHERE a.unpublished_by_admin = 0 AND ${PUBLIC_FEED_SQL}
        ${availableOnly ? `AND (a.store_brand IS NULL OR (${activePromotionSql()}))` : ''}
      ORDER BY a.id DESC`
   ).all();
@@ -122,7 +122,7 @@ router.get('/activities/:id', async (c) => {
     `SELECT a.*, l.name as location_name, l.address as location_address, l.latitude as location_latitude, l.longitude as location_longitude
      FROM activities a
      LEFT JOIN locations l ON a.location_id = l.id
-     WHERE a.id = ? AND a.unpublished_by_admin = 0`
+     WHERE a.id = ? AND a.unpublished_by_admin = 0 AND ${PUBLIC_FEED_SQL}`
   )
     .bind(id)
     .first();

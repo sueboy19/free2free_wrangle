@@ -8,6 +8,7 @@ import reviewRoutes from './routes/review';
 import moderationRoutes from './routes/moderation';
 
 import { AppError, Errors } from './lib/errors';
+import { scheduledPromotionSync } from './lib/promotions';
 
 const app = new Hono<{ Bindings: Cloudflare.Env }>();
 
@@ -55,4 +56,4 @@ app.route('/', organizerRoutes);
 app.route('/', reviewRoutes);
 app.route('/', moderationRoutes);
 
-export default app;
+export default Object.assign(app, { scheduled: scheduledPromotionSync });

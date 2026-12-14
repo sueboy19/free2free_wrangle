@@ -138,6 +138,13 @@ export interface LogoutRequest {
 }
 
 export interface CoffeePromoItem {
+  purchase_channel?: string | null;
+  eligibility?: string | null;
+  purchase_condition?: string | null;
+  purchase_url?: string | null;
+  redemption_end_date?: string | null;
+  redemption_days?: number | null;
+  availability?: string | null;
   id: number;
   store_brand: string;
   product_name: string;

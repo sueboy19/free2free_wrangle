@@ -93,7 +93,7 @@ test('LINE 揪團連結可讓訪客看優惠，登入回同一團，核准後才
     return route.fulfill({ json: { data: {
       id: 951, organizer_id: 1, match_time: '2099-05-08T04:20:00.000Z', status: 'open',
       is_buy_one_get_one: true, is_full: status === 'approved',
-      activity: { title, description: '同品項兩杯，現場平分。', target_count: 2 },
+      activity: { title, description: '同品項兩杯，現場平分。', target_count: 2, promotion_ends_at: '2099-05-08T16:00:00Z' },
       meeting_city: '臺北市', meeting_district: '中正區',
       meeting_name: showVenue ? venue : null, meeting_address: showVenue ? address : null,
       participation_status: signedIn ? status : null,
@@ -114,6 +114,7 @@ test('LINE 揪團連結可讓訪客看優惠，登入回同一團，核准後才
   await page.goto(path + '?from=line');
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
   await expect(page.getByText('同品項兩杯，現場平分。')).toBeVisible();
+  await expect(page.getByText(/優惠有效期限\s+5月8日\s+23:59/)).toBeVisible();
   await expect(page.getByText(/5月8日.*12:20/)).toBeVisible();
   await expect(page.getByText('臺北市 中正區', { exact: true })).toBeVisible();
   await expect(page.getByText('名額：主揪加 1 位參加者')).toBeVisible();
@@ -897,6 +898,238 @@ test('管理後台品牌篩選可搭配搜尋與舊期別，全選只包含可�
  * 雙帳號交叉測試：揪團、審核、評分
  */
 
+test('首頁依品牌篩選優惠，切換品牌會重設顯示筆數', async ({ page }) => {
+  const data = Array.from({ length: 8 }, (_, index) => ({
+    id: index + 1, title: `咖啡優惠 ${index + 1}`, store_brand: index ? '7-11' : 'familymart',
+    promotion_ends_at: null,
+  }));
+  await page.route('**/promotions', route => route.fulfill({ json: { data } }));
+  await page.goto('/');
+  const offers = page.getByRole('region', { name: '咖啡優惠' });
+  const cards = offers.getByRole('article');
+  await expect(cards).toHaveCount(6);
+  await offers.getByRole('button', { name: '7-ELEVEN' }).click();
+  await expect(offers.getByRole('article', { name: '咖啡優惠 1' })).toHaveCount(0);
+  await offers.getByRole('button', { name: '顯示更多優惠' }).click();
+  await expect(cards).toHaveCount(7);
+  const family = offers.getByRole('button', { name: '全家' });
+  await family.click();
+  await expect(family).toHaveAttribute('aria-pressed', 'true');
+  await expect(cards).toHaveCount(1);
+  await expect(cards.getByRole('link')).toHaveAttribute('href', '/matches/create?activity_id=1');
+  await offers.getByRole('button', { name: '全部' }).click();
+  await expect(cards).toHaveCount(6);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('個人資料只查詢自己的揪團一次，統計排除未核准的報名', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('auth_token', 'profile-test-token');
+    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試用戶', social_provider: 'google' }));
+  });
+  const data = [
+    { id: 1, organizer_id: 1, status: 'completed', activity: { title: '我發起的揪團' } },
+    { id: 2, organizer_id: 2, status: 'completed', participation_status: 'approved', activity: { title: '已參與' } },
+    { id: 3, organizer_id: 2, status: 'completed', participation_status: 'rejected', activity: { title: '未核准' } },
+    { id: 4, organizer_id: 2, status: 'open', participation_status: 'pending', activity: { title: '等待核准' } },
+  ];
+  const requests: string[] = [];
+  await page.route('**/matches?*', route => {
+    requests.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ json: { data } });
+  });
+  await page.goto('/profile');
+  await expect(page.locator('dd')).toHaveText(['1', '1', '2']);
+  await expect(page.getByRole('link', { name: /等待核准/ })).toContainText('待審核');
+  expect(requests).toEqual(['/user/matches']);
+});
+
+test('優惠幅度優先，同等優惠依期限排序，台灣午夜後自動移除到期優惠', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-13T15:59:40Z') });
+  const data = [
+    ...Array.from({ length: 7 }, (_, i) => ({
+      id: i + 1, store_brand: '7-11', title: `美式買一送一 ${i}`, promotion_ends_at: null,
+    })),
+    { id: 8, store_brand: '7-11', title: '厚乳拿鐵買一送一', promotion_ends_at: '2026-12-15T16:00:00Z' },
+    { id: 9, store_brand: '7-11', title: '拿鐵買一送一', promotion_ends_at: '2026-12-14T16:00:00Z' },
+    { id: 10, store_brand: 'familymart', title: '冰咖啡買一送一', promotion_ends_at: '2026-12-13T16:00:00Z' },
+    { id: 11, store_brand: '7-11', title: '過期優惠', promotion_ends_at: '2026-12-12T16:00:00Z' },
+  ];
+  await page.route('**/promotions', route => route.fulfill({ json: { data } }));
+  await page.goto('/');
+  const cards = page.getByRole('region', { name: '咖啡優惠' }).getByRole('article');
+  await expect(cards).toHaveCount(6);
+  await expect(cards.first()).toContainText('冰咖啡');
+  await expect(cards.first()).toContainText(/12月13日\s+23:59/);
+  await expect(cards.first()).toContainText('今天到期');
+  await expect(cards.nth(1)).toContainText('明天到期');
+  await expect(cards.nth(2)).toContainText('後天到期');
+  await expect(cards.nth(3)).not.toContainText('到期');
+  await page.getByRole('button', { name: '全家' }).click();
+  await expect(cards).toHaveCount(1);
+  await page.clock.fastForward(31_000);
+  await expect(cards).toHaveCount(6);
+  await expect(cards.first()).toContainText(/12月14日\s+23:59/);
+  await expect(cards.first()).toContainText('今天到期');
+  await expect(page.getByText('冰咖啡買一送一')).toHaveCount(0);
+});
+
+test('買一送一排在有期限的滿額贈之前，購買期限和票券兌換期分開顯示', async ({ page }) => {
+  const gift = (id: number, title: string, price: number, extra = {}) => ({
+    id, title, store_brand: '7-11', promotion_ends_at: null,
+    metadata: JSON.stringify({ deal_type: `買一送一(${price}元/杯)`, purchase_condition: 'announcement',
+      purchase_url: 'https://giftshop-tw.line.me/products/123', ...extra }),
+  });
+  const data = [
+    { id: 1, title: '精品咖啡', store_brand: '7-11', promotion_ends_at: '2099-12-31T16:00:00Z',
+      metadata: JSON.stringify({ deal_type: '滿250元送濾掛咖啡' }) },
+    gift(2, '熱美式', 33, { availability: 'unavailable', redemption_days: 50 }),
+    gift(3, '熱拿鐵', 55, { availability: 'available', redemption_end_date: '2099-12-31' }),
+    gift(4, '珍珠歐蕾', 38, { availability: 'available', redemption_end_date: '2099-12-31' }),
+    gift(5, '厚乳拿鐵', 43, { availability: 'sold_out' }),
+    { id: 6, title: '精品美式100杯送45杯', store_brand: '7-11', promotion_ends_at: null },
+  ];
+  await page.route('**/promotions', route => route.fulfill({ json: { data } }));
+  await page.goto('/');
+  const cards = page.locator('#coffee-offers article');
+  await expect(cards.locator('h3')).toHaveText(['珍珠歐蕾', '熱拿鐵', '精品美式100杯送45杯', '精品咖啡']);
+  await expect(cards.first()).toContainText('購買期限依通路公告');
+  await expect(cards.first()).toContainText('票券兌換至 2099/12/31');
+  await expect(cards.first()).not.toContainText('優惠有效期限');
+  await expect(cards.last()).toContainText('優惠有效期限');
+  await expect(page.locator('#coffee-offers')).not.toContainText(/暫時無法購買|補貨中/);
+  data[1] = gift(2, '熱美式', 33, { availability: 'available', redemption_days: 50 });
+  await page.reload();
+  await expect(cards.first()).toContainText('熱美式');
+  await expect(cards.first()).toContainText('購買日起 50 天內兌換');
+  await expect(cards).toHaveCount(5);
+  await page.evaluate(() => {
+    localStorage.setItem('auth_token', 'stock-test-token');
+    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試用戶' }));
+  });
+  await page.route('**/activities?*', route => route.fulfill({ json: { data } }));
+  await page.goto('/matches/create?activity_id=5');
+  await expect(page.getByText('這項優惠目前無法發起揪團，請選擇其他活動。')).toBeVisible();
+  const select = page.getByLabel('選擇活動');
+  await expect(select.locator('option[value="5"]')).toHaveCount(0);
+  await expect(select.locator('option[value="2"]')).toHaveCount(1);
+});
+
+test('萊爾富與 OK 超商可篩選、查看兌換期限及選擇開團', async ({ page }) => {
+  const data = [
+    ['hilife','大杯特濃美式','第2杯5元（2杯60元）','門市直購'],
+    ['hilife','大杯美式','買30送30（60杯1350元）','萊爾富來送禮'],
+    ['okmart','大杯極淬莊園拿鐵','買10送10（32.5元/杯）','OKmall'],
+    ['7-11','熱拿鐵','買一送一','LINE 禮物'],
+    ['familymart','拿鐵','第2杯半價','全家 APP'],
+    ['pxmart','精品美式','14杯369元（原價630元）','全聯分批取'],
+  ].map(([store_brand,product_name,deal_type,purchase_channel],i)=>({
+    id:i+1,store_brand,title:'['+store_brand+'] '+product_name,
+    metadata:JSON.stringify({product_name,deal_type,purchase_channel,
+      eligibility:i===2?'限 APP 會員，同品項':null,redemption_end_date:i===1?'2027-11-05':null,
+      source_url:i===2?'https://okapp.ok-net.com.tw/mailbox/6904':null}),
+  }));
+  await page.addInitScript(() => {
+    localStorage.setItem('auth_token','store-test');
+    localStorage.setItem('user', JSON.stringify({id:1,name:'測試用戶'}));
+  });
+  for (const path of ['**/promotions','**/activities?*']) {
+    await page.route(path,route=>route.fulfill({json:{data}}));
+  }
+  await page.goto('/');
+  const area=page.locator('#coffee-offers');
+  const cards=area.locator('article');
+  await expect(cards.locator('h3')).toHaveText(['熱拿鐵','大杯極淬莊園拿鐵','大杯美式','大杯特濃美式','精品美式','拿鐵']);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await area.getByRole('button',{name:'萊爾富',exact:true}).click();
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText('票券兌換至 2027/11/05');
+  await area.getByRole('button',{name:'OK 超商',exact:true}).click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('限 APP 會員，同品項');
+  await expect(cards.getByRole('link',{name:'查看活動說明'})).toHaveAttribute('href','https://okapp.ok-net.com.tw/mailbox/6904');
+  await cards.getByRole('link',{name:'用這個優惠揪團'}).click();
+  const select=page.getByLabel('選擇活動');
+  await expect(select).toHaveValue('3');
+  await expect(select.locator('optgroup[label="OK 超商"] option')).toContainText('OKmall');
+  await select.selectOption('2');
+  await expect(select.locator('optgroup[label="萊爾富"] option').first()).toContainText('萊爾富來送禮');
+  await expect(page.getByText('票券兌換至 2027/11/05')).toBeVisible();
+  await expect(page.getByLabel('門市名稱 *')).toBeVisible();
+});
+
+test('超市咖啡按整組折扣排序，全聯與美廉社可篩選並帶入開團', async ({ page }) => {
+  const data = [
+    ['pxmart','精品美式','14杯369元（原價630元）','全聯分批取'],
+    ['simplemart','特大杯經典拿鐵','買10送12','美廉社 APP'],
+    ['7-11','大杯拿鐵','買一送一','LINE 禮物'],
+    ['familymart','特濃拿鐵','第二杯半價','門市直購'],
+  ].map(([store_brand,product_name,deal_type,purchase_channel],i) => ({
+    id:i+1, store_brand, title:'[' + store_brand + '] ' + product_name,
+    metadata: JSON.stringify({ product_name, deal_type, purchase_channel, redemption_days:i===0?120:null }),
+  }));
+  await page.addInitScript(() => {
+    localStorage.setItem('auth_token', 'market-test');
+    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試用戶' }));
+  });
+  for (const path of ['**/promotions','**/activities?*']) {
+    await page.route(path, route => route.fulfill({ json: { data } }));
+  }
+  await page.goto('/');
+  const area = page.locator('#coffee-offers');
+  const cards = area.locator('article');
+  await expect(cards.locator('h3')).toHaveText(['特大杯經典拿鐵','大杯拿鐵','精品美式','特濃拿鐵']);
+  await area.getByRole('button',{name:'美廉社',exact:true}).click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('美廉社 APP');
+  await area.getByRole('button',{name:'全聯',exact:true}).click();
+  await expect(cards).toContainText('全聯分批取');
+  await expect(cards).toContainText('購買日起 120 天內兌換');
+  await cards.getByRole('link',{name:'用這個優惠揪團'}).click();
+  const select = page.getByLabel('選擇活動');
+  await expect(select).toHaveValue('1');
+  await expect(select.locator('optgroup[label="全聯"] option')).toContainText('全聯分批取');
+  await select.selectOption('2');
+  await expect(select.locator('optgroup[label="美廉社"] option')).toContainText('美廉社 APP');
+  await expect(page.getByLabel('門市名稱 *')).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test('官方合購優惠依整組折扣排序，通路與會員資格在首頁和開團時可見', async ({ page }) => {
+  const item = (id: number, title: string, deal_type: string, purchase_channel: string, eligibility?: string) => ({
+    id, title, store_brand: id === 1 ? '7-11' : 'familymart',
+    promotion_ends_at: '2099-12-31T16:00:00.000Z',
+    metadata: JSON.stringify({ deal_type, purchase_channel, eligibility, source: 'official' }),
+  });
+  const data = [
+    item(1,'特選美式','第2杯7折','門市直購'),
+    item(2,'大拿鐵','買10杯送2杯','全家 APP','限會員'),
+    item(3,'熱拿鐵','第二杯半價','門市直購'),
+    item(4,'單品美式','買一送一','Health GO','需健康幣兌換優惠券'),
+    item(5,'阿里山美式','第2杯10元（2杯90元）','門市直購'),
+    item(6,'特濃拿鐵','2杯88折','全家 APP'),
+    item(7,'特選拿鐵','買一送一','全家 APP','限全家會員'),
+  ];
+  await page.addInitScript(() => {
+    localStorage.setItem('auth_token', 'channel-test');
+    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試用戶' }));
+  });
+  await page.route('**/promotions', route => route.fulfill({ json: { data } }));
+  await page.route('**/activities?*', route => route.fulfill({ json: { data } }));
+  await page.goto('/');
+  const cards = page.locator('#coffee-offers article');
+  await expect(cards.locator('h3')).toHaveText(['特選拿鐵','阿里山美式','熱拿鐵','大拿鐵','特選美式','特濃拿鐵']);
+  await expect(page.locator('#coffee-offers')).not.toContainText(/Health GO|健康幣/);
+  await expect(cards.first()).toContainText('限全家會員');
+  await expect(cards.nth(3)).toContainText('全家 APP');
+  await expect(cards.nth(4)).toContainText('門市直購');
+  await cards.first().getByRole('link', {name:'用這個優惠揪團'}).click();
+  await expect(page.getByLabel('選擇活動')).toHaveValue('7');
+  await expect(page.getByLabel('選擇活動').locator('option[value="4"]')).toHaveCount(0);
+  await expect(page.getByText('限全家會員')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test('訪客可重試載入優惠，OAuth 登入後回到原優惠開團', async ({ page, baseURL }) => {
   const offer = { id: 901, title: '訪客拿鐵買一送一', store_brand: '7-11',
     promotion_ends_at: '2099-05-08T16:00:00.000Z' };
@@ -953,6 +1186,7 @@ test('訪客可重試載入優惠，OAuth 登入後回到原優惠開團', async
   await page.getByRole('button', { name: /Google/ }).click();
   await expect(page).toHaveURL(/\/matches\/create\?activity_id=901$/);
   await expect(page.getByLabel('選擇活動')).toHaveValue('901');
+  await expect(page.getByText(/優惠有效期限\s+5月8日\s+23:59/)).toBeVisible();
 });
 
 test('建立揪團按品牌分組，並預選首頁最新的週期優惠', async ({ page, baseURL }) => {

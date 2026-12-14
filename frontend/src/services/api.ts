@@ -38,6 +38,7 @@ export interface ActivityIdentity {
   store_brand?: string | null;
   metadata?: string | null;
   promotion_starts_at?: string | null;
+  promotion_ends_at?: string | null;
 }
 
 export interface ManagedLocation {
@@ -60,7 +61,6 @@ export interface CatalogMeetingStore extends MeetingStore {
 export interface Activity extends ActivityIdentity {
   target_count: number;
   unpublished_by_admin?: 0 | 1;
-  promotion_ends_at?: string | null;
   description?: string | null;
   location_name?: string | null;
   location_address?: string | null;

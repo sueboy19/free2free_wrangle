@@ -812,6 +812,105 @@ describe('Coffee match workflow', () => {
     expect(await missing.json()).toMatchObject({ code: 'NOT_FOUND' });
   });
 
+  it('runs the scheduled coffee import idempotently and keeps the catalog on empty feeds', async () => {
+    const feed = vi.spyOn(globalThis, 'fetch');
+    const trigger = { cron: '10 * * * *' } as ScheduledController;
+    const page = () => Response.json({
+      offset: 0, total: 1, data: { '7-11': { coffee: { items: [{
+        id: 501, product_name: '咖啡買一送一', deal_type: '買一送一', status: 'active',
+        purchase_condition: 'announcement', redemption_end_date: '2026-12-31', availability: 'available',
+        start_date: '2026-07-06', end_date: '2026-07-06',
+      }] } } },
+    });
+    try {
+      feed.mockResolvedValueOnce(page()).mockResolvedValueOnce(page())
+        .mockResolvedValueOnce(Response.json({ offset: 0, total: 0, data: {} }));
+      await app.scheduled(trigger, bindings);
+      await app.scheduled(trigger, bindings);
+      await expect(app.scheduled(trigger, bindings)).rejects.toThrow('保留上次同步結果');
+      const terms = await env.DB.prepare('SELECT metadata FROM activities WHERE id=1').first<string>('metadata');
+      expect(JSON.parse(terms!)).toMatchObject({
+        purchase_condition: 'announcement', redemption_end_date: '2026-12-31', availability: 'available',
+      });
+      const rows = await env.DB.prepare(
+        "SELECT promotion_enabled, promotion_starts_at, promotion_ends_at FROM activities WHERE promotion_external_id='501' AND promotion_source='coffee-promo-api'",
+      ).all();
+      expect(rows.results).toEqual([{
+        promotion_enabled: 1, promotion_starts_at: '2026-07-05T16:00:00.000Z', promotion_ends_at: '2026-07-06T16:00:00.000Z',
+      }]);
+    } finally {
+      feed.mockRestore();
+    }
+  });
+
+  it('hides unavailable stock and restores only confirmed purchases under the same ID', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const trigger = { cron: '10 * * * *' } as ScheduledController;
+    const sync = async (availability?: string | null) => {
+      const item = { id: 501, product_name: '咖啡買一送一', deal_type: '買一送一', status: 'active',
+        availability, purchase_url: availability === undefined ? undefined : 'https://giftshop-tw.line.me/products/1' };
+      fetch.mockResolvedValueOnce(Response.json({ offset: 0, total: 1,
+        data: { '7-11': { coffee: { items: [item] } } } }));
+      await app.scheduled(trigger, bindings);
+    };
+    const visible = async (path: string) => {
+      const { data } = await (await request(path)).json<{ data: { id: number }[] }>();
+      return data.some(row => row.id === 1);
+    };
+    const before = await (await request('/matches/1', applicant)).json();
+    try {
+      await sync('available');
+      expect(await visible('/promotions')).toBe(true);
+      for (const availability of ['sold_out', null, undefined, 'unavailable', 'unknown']) {
+        await sync(availability);
+        for (const path of ['/promotions', '/activities', '/activities?available=true', '/matches?exclude_unpublished_activity=true']) {
+          expect(await visible(path)).toBe(false);
+        }
+        expect((await request('/activities/1')).status).toBe(404);
+        expect((await request('/matches', organizer, 'POST', { activity_id: 1, ...taipeiRegion,
+          meeting_name: '測試門市', meeting_address: '測試地址', match_time: matchTime })).status).toBe(409);
+      }
+      expect(await (await request('/matches/1', applicant)).json()).toEqual(before);
+      await sync('available');
+      expect(await visible('/promotions')).toBe(true);
+      expect(await visible('/activities?available=true')).toBe(true);
+      expect(await visible('/matches?exclude_unpublished_activity=true')).toBe(true);
+      await request('/admin/activities/1/publication', organizer, 'PUT', { published: false });
+      await sync('sold_out');
+      await sync('available');
+      expect(await visible('/promotions')).toBe(false);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it('uses official coffee terms, retains separate channels and filters non-shareable promotions', async () => {
+    const feed = vi.spyOn(globalThis, 'fetch');
+    const offer = (id: number, deal_type: string, purchase_channel = '門市直購', source = 'cpok') => ({
+      id, product_name: '單品美式', status: 'active', purchase_channel, source, deal_type,
+      eligibility: source === 'official' ? '限同品項' : null,
+    });
+    const items = [
+      offer(721,'第二杯半價'), offer(722,'第2杯半價','門市直購','official'),
+      offer(723,'第2杯半價','全家 APP'), offer(724,'62元2杯'),
+      offer(725,'滿250元送濾掛咖啡'), offer(726,'單杯5折'), offer(727,'任兩杯加59元送積木'),
+      offer(728,'買10杯送2杯'), offer(729,'第2杯10元'), offer(730,'2杯88折'),
+      offer(731,'買一送一','Health GO','official'),
+      { ...offer(732,'買一送一'), eligibility: '需 10 健康幣＋65 元' },
+      { ...offer(733,'買二送二'), source_url: 'https://healthtoken.hpa.gov.tw/promo/partner-materials' },
+    ];
+    try {
+      feed.mockResolvedValueOnce(Response.json({ offset: 0, total: items.length, data: { familymart: { coffee: { items } } } }));
+      await app.scheduled({cron:'10 * * * *'} as ScheduledController,bindings);
+      const response = await (await request('/promotions')).json<{ data: { metadata: string }[] }>();
+      const terms = response.data.map(row=>JSON.parse(row.metadata));
+      expect(terms.map(row=>row.external_id).sort()).toEqual([722,723,724,728,729,730]);
+      expect(terms.find(row=>row.external_id===722)).toMatchObject({purchase_channel:'門市直購',eligibility:'限同品項'});
+    } finally {
+      feed.mockRestore();
+    }
+  });
+
   it('syncs every feed page, updates by ID, protects history, and unpublishes expired or removed offers', async () => {
     const offer = (id: number, product_name: string, dateFields = {}) => ({
       id, product_name, deal_type: '買一送一', start_date: '2020-01-01',

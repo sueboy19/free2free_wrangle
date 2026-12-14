@@ -13,6 +13,14 @@ export const meetingStoreBrandLabels = {
 
 export type MeetingStoreBrand = keyof typeof meetingStoreBrandLabels;
 
+// Brands without a store catalog can use manual addresses or previous meetings.
+export const activityBrandLabels = {
+  ...meetingStoreBrandLabels, hilife: '萊爾富', okmart: 'OK 超商', pxmart: '全聯', simplemart: '美廉社',
+} as const;
+export function isActivityBrand(brand: unknown): brand is keyof typeof activityBrandLabels {
+  return typeof brand === 'string' && Object.prototype.hasOwnProperty.call(activityBrandLabels, brand);
+}
+
 export function isMeetingStoreBrand(brand: unknown): brand is MeetingStoreBrand {
   return typeof brand === 'string' && Object.prototype.hasOwnProperty.call(meetingStoreBrandLabels, brand);
 }

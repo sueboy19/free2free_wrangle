@@ -21,6 +21,10 @@ FRONTEND_URL = "http://localhost:3000"
 name = "free2free-api-prod"
 compatibility_flags = ["nodejs_compat"]
 
+[env.production.triggers]
+# Ten minutes after each hourly inventory check.
+crons = ["10 * * * *"]
+
 [env.production.vars]
 ENVIRONMENT = "production"
 CORS_ORIGINS = "https://ooxxooxx.api"

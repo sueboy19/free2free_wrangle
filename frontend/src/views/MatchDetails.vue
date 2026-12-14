@@ -6,9 +6,9 @@
     <!-- 主要內容 -->
     <main class="max-w-4xl mx-auto py-8 px-4 sm:px-6 lg:px-8 page-enter-up">
       <!-- 載入狀態 -->
-      <div v-if="isLoading" class="text-center py-16">
+      <div v-if="isLoading" role="status" class="text-center py-16">
         <div class="spinner h-12 w-12 mx-auto"></div>
-        <p class="text-gray-400 mt-4">載入中...</p>
+        <p class="mt-4 text-gray-600">載入中…</p>
       </div>
 
       <!-- 揪團詳情 -->
@@ -43,6 +43,7 @@
             {{ match.activity?.description }}
           </p>
 
+          <PromotionDeadline v-if="match.activity" :ends-at="match.activity.promotion_ends_at" :metadata="match.activity.metadata" class="mb-5" />
           <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div class="flex items-start">
               <div
@@ -107,10 +108,10 @@
           </div>
 
           <div class="mt-6 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-4">
-            <a :href="lineShareUrl" target="_blank" rel="noopener noreferrer" class="btn-secondary">
+            <a :href="lineShareUrl" target="_blank" rel="noopener noreferrer" class="btn-secondary px-3 text-sm sm:px-5 sm:text-base">
               分享到 LINE
             </a>
-            <button type="button" class="btn-secondary" @click="copyMatchLink">複製連結</button>
+            <button type="button" class="btn-secondary px-3 text-sm sm:px-5 sm:text-base" @click="copyMatchLink">複製連結</button>
             <MatchReport v-if="authStore.isAuthenticated && match.dispute_partners?.length"
               :key="`${match.id}-${authStore.user?.id}`" :match-id="match.id" :partners="match.dispute_partners" />
           </div>
@@ -121,7 +122,7 @@
           <p class="font-semibold text-gray-900">{{ match.organizer_name }}</p>
         </div>
 
-        <section v-if="reviewPartners.length" id="match-reviews" ref="reviewSection" class="card scroll-mt-6"
+        <section v-if="reviewPartners.length" id="match-reviews" ref="reviewSection" class="card scroll-mt-24"
           aria-labelledby="match-reviews-title" tabindex="-1">
           <h2 id="match-reviews-title" class="text-xl font-bold text-gray-900">揪團互評</h2>
           <div class="mt-4 space-y-3">
@@ -173,7 +174,7 @@
             <div
               v-for="participant in participants"
               :key="participant.id"
-              class="flex items-center justify-between p-4 bg-gray-50 rounded-xl hover:bg-white hover:shadow-md transition-all duration-200"
+              class="flex flex-col gap-3 rounded-xl bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between"
             >
               <div class="flex items-center space-x-4">
                 <img
@@ -188,7 +189,7 @@
               </div>
 
               <!-- 主揪可以看到狀態和操作按鈕，參與者不能 -->
-              <div v-if="isOrganizer" class="flex flex-wrap items-center justify-end gap-2">
+              <div v-if="isOrganizer" class="flex flex-wrap items-center gap-2 sm:justify-end">
                 <span
                   :class="[
                     'badge',
@@ -206,7 +207,7 @@
                   v-if="match.status === 'open' && participant.status === 'pending' && !match.is_full"
                   @click="reviewParticipant(participant.id, 'approved')"
                   :disabled="!!pendingStatus || isReviewing"
-                  class="px-4 py-2 bg-green-500 hover:bg-green-600 text-white text-sm font-semibold rounded-xl transition-colors disabled:opacity-50"
+                  class="min-h-11 rounded-xl bg-green-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-green-800 disabled:opacity-50"
                 >
                   通過
                 </button>
@@ -214,7 +215,7 @@
                   v-if="match.status === 'open' && participant.status === 'pending'"
                   @click="reviewParticipant(participant.id, 'rejected')"
                   :disabled="!!pendingStatus || isReviewing"
-                  class="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 text-sm font-semibold rounded-xl transition-colors disabled:opacity-50"
+                  class="min-h-11 rounded-xl bg-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-300 disabled:opacity-50"
                 >
                   拒絕
                 </button>
@@ -222,7 +223,7 @@
                   v-if="match.status === 'open' && ['pending', 'approved'].includes(participant.status)"
                   @click="reviewParticipant(participant.id, 'withdrawn')"
                   :disabled="!!pendingStatus || isReviewing"
-                  class="rounded-xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  class="min-h-11 rounded-xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
                 >
                   撤回報名
                 </button>
@@ -317,6 +318,7 @@ import { useAuthStore } from '@/stores/auth';
 import ApiService, { ApiError } from '@/services/api';
 import { useToast } from 'vue-toastification';
 import Navigation from '@/components/Navigation.vue';
+import PromotionDeadline from '@/components/PromotionDeadline.vue';
 import MatchReviewForm from '@/components/MatchReviewForm.vue';
 import MatchReport from '@/components/MatchReport.vue';
 

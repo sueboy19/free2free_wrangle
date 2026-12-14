@@ -125,10 +125,10 @@
                 <label for="activity-form-brand" class="label">門市品牌</label>
                 <select id="activity-form-brand" v-model="activityForm.store_brand" class="input">
                   <option value="">未設定品牌</option>
-                  <option v-if="activityForm.store_brand && !isMeetingStoreBrand(activityForm.store_brand)" :value="activityForm.store_brand">
+                  <option v-if="activityForm.store_brand && !isActivityBrand(activityForm.store_brand)" :value="activityForm.store_brand">
                     {{ activityForm.store_brand }}
                   </option>
-                  <option v-for="(label, brand) in meetingStoreBrandLabels" :key="brand" :value="brand">{{ label }}</option>
+                  <option v-for="(label, brand) in activityBrandLabels" :key="brand" :value="brand">{{ label }}</option>
                 </select>
               </div>
               <div class="md:col-span-2">
@@ -453,7 +453,7 @@ import MeetingRegionFields from '@/components/MeetingRegionFields.vue';
 import MeetingStoreCatalogAdmin from '@/components/MeetingStoreCatalogAdmin.vue';
 import ModerationAdmin from '@/components/ModerationAdmin.vue';
 import { normalizeRegionName } from '../../../shared/taiwanRegions';
-import { isMeetingStoreBrand, meetingStoreBrandLabels } from '../../../shared/meetingStoreBrands';
+import { isActivityBrand, activityBrandLabels } from '../../../shared/meetingStoreBrands';
 
 const authStore = useAuthStore();
 const toast = useToast();
@@ -512,7 +512,7 @@ const activityGroups = computed(() => {
   groups.set('', unbranded);
   return Array.from(groups, ([brand, activities]) => ({
     brand,
-    label: isMeetingStoreBrand(brand) ? meetingStoreBrandLabels[brand] : brand || '未設定品牌',
+    label: isActivityBrand(brand) ? activityBrandLabels[brand] : brand || '未設定品牌',
     activities: Array.from(activities.values())
       .sort((a, b) => Number(b.length > 1) - Number(a.length > 1))
       .flatMap((periods) => {

@@ -1,302 +1,62 @@
 <template>
-  <div class="min-h-screen bg-gray-50">
-    <!-- 導航列 -->
+  <div>
     <Navigation />
-
-    <!-- 主要內容 -->
-    <main class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
-      <!-- 頁面標題 -->
-      <div class="mb-6">
-        <h1 class="text-2xl font-bold text-gray-900">我的揪團</h1>
-        <p class="text-gray-600">查看您參與的揪團記錄</p>
+    <main class="page-width py-6 sm:py-10">
+      <h1 class="mb-6 text-2xl font-black sm:text-3xl">我的揪團</h1>
+      <div role="tablist" aria-label="揪團分類" class="mb-6 grid grid-cols-3 border-b border-gray-200 sm:flex sm:gap-6">
+        <button v-for="(tab, index) in tabs" :id="`tab-${tab.key}`" :key="tab.key" type="button" role="tab"
+          :data-test="`tab-${tab.key}`" aria-controls="matches-panel" :aria-selected="index === activeIndex"
+          :tabindex="index === activeIndex ? 0 : -1"
+          class="min-h-12 border-b-[3px] py-2 text-sm font-bold transition-colors sm:px-4 sm:text-base"
+          :class="index === activeIndex ? 'border-primary-500 text-primary-700' : 'border-transparent text-gray-600 hover:text-primary-700'"
+          @click="activeIndex = index" @keydown.right.prevent="switchTab(index + 1)" @keydown.left.prevent="switchTab(index - 1)"
+          @keydown.home.prevent="switchTab(0)" @keydown.end.prevent="switchTab(tabs.length - 1)">
+          {{ tab.title }} <span class="inline-block">({{ tab.items.length }})</span>
+        </button>
       </div>
 
-      <!-- 標籤頁 -->
-      <div class="mb-6">
-        <nav class="flex flex-wrap overflow-x-auto gap-2 sm:gap-8 -mx-4 px-4" aria-label="Tabs">
-          <button
-            @click="activeTab = 'organizing'"
-            :class="[
-              activeTab === 'organizing'
-                ? 'border-primary-500 text-primary-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300',
-              'whitespace-nowrap py-2 px-3 border-b-2 font-medium text-sm flex-shrink-0',
-            ]"
-            role="tab"
-            :aria-selected="activeTab === 'organizing'"
-            aria-controls="organizing-panel"
-            data-test="tab-organizing"
-          >
-            我發起的 ({{ organizedMatches.length }})
-          </button>
-          <button
-            @click="activeTab = 'participating'"
-            :class="[
-              activeTab === 'participating'
-                ? 'border-primary-500 text-primary-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300',
-              'whitespace-nowrap py-2 px-3 border-b-2 font-medium text-sm flex-shrink-0',
-            ]"
-            role="tab"
-            :aria-selected="activeTab === 'participating'"
-            aria-controls="participating-panel"
-            data-test="tab-participating"
-          >
-            我參與的 ({{ participatingMatches.length }})
-          </button>
-          <button
-            @click="activeTab = 'past'"
-            :class="[
-              activeTab === 'past'
-                ? 'border-primary-500 text-primary-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300',
-              'whitespace-nowrap py-2 px-3 border-b-2 font-medium text-sm flex-shrink-0',
-            ]"
-            role="tab"
-            :aria-selected="activeTab === 'past'"
-            aria-controls="past-panel"
-            data-test="tab-history"
-          >
-            歷史揪團 ({{ pastMatches.length }})
-          </button>
-        </nav>
-      </div>
-
-      <!-- 載入狀態 -->
-      <div v-if="isLoading" class="text-center py-12">
-        <div
-          class="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600 mx-auto"
-        ></div>
-        <p class="text-gray-500 mt-4">載入中...</p>
-      </div>
-
-      <!-- 標籤內容 -->
-      <div v-else>
-        <!-- 我發起的揪團 -->
-        <div v-if="activeTab === 'organizing'">
-          <div v-if="organizedMatches.length === 0" class="text-center py-12">
-            <p class="text-gray-500 text-lg">您還沒有發起過揪團</p>
-            <router-link to="/matches/create" class="btn-primary mt-4 inline-block">
-              發起第一個揪團
+      <section id="matches-panel" role="tabpanel" :aria-labelledby="`tab-${activeTab.key}`">
+        <div v-if="loading" role="status" class="py-12 text-center">
+          <div class="spinner mx-auto mb-4 size-9"></div>載入中…
+        </div>
+        <div v-else-if="error" class="card text-center" role="alert">
+          <p class="mb-4">{{ error }}</p>
+          <button type="button" class="btn-secondary" @click="loadMatches">重試</button>
+        </div>
+        <div v-else-if="!activeTab.items.length" class="py-10 text-center">
+          <CoffeeCup class="mx-auto mb-4 w-28" />
+          <p class="text-lg text-gray-600">{{ activeTab.empty }}</p>
+          <router-link v-if="activeTab.key === 'organizing'" to="/matches/create" class="btn-primary mt-5">
+            <UiIcon name="plus" />發起第一個揪團
+          </router-link>
+          <router-link v-else-if="activeTab.key === 'participating'" to="/matches" class="btn-primary mt-5">
+            瀏覽揪團
+          </router-link>
+        </div>
+        <div v-else class="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          <article v-for="match in activeTab.items" :key="match.id"
+            class="card flex flex-col transition-shadow hover:shadow-card-hover">
+            <div class="mb-3 flex items-start justify-between gap-2">
+              <h3 class="text-lg font-extrabold">{{ match.activity?.title }}</h3>
+              <span class="badge shrink-0" :class="statusClass(match)">{{ statusLabel(match) }}</span>
+            </div>
+            <p class="mb-4 text-sm text-gray-600">{{ match.activity?.description }}</p>
+            <div class="mt-auto space-y-3 text-sm text-gray-600">
+              <div class="flex items-center gap-2">
+                <UiIcon name="pin" />{{ match.activity?.location?.name || formatMeetingRegion(match.meeting_city, match.meeting_district) }}
+              </div>
+              <div class="flex items-center gap-2"><UiIcon name="clock" />{{ formatMatchTime(match.match_time) }}</div>
+              <div v-if="activeTab.key !== 'organizing'" class="flex items-center gap-2">
+                <UiIcon name="user" />{{ match.organizer_id === authStore.user?.id ? '主揪' : '主揪 ' + (match.organizer?.name || '未知') }}
+              </div>
+            </div>
+            <router-link :to="{ name: 'MatchDetails', params: { id: match.id }, hash: match.pending_review_count ? '#match-reviews' : '' }"
+              :class="match.pending_review_count ? 'btn-primary' : 'btn-secondary'" class="mt-5 text-sm">
+              {{ match.pending_review_count ? `去評價 (${match.pending_review_count})` : activeTab.key === 'organizing' ? '管理揪團' : '查看詳情' }}
             </router-link>
-          </div>
-          <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            <div
-              v-for="match in organizedMatches"
-              :key="match.id"
-              class="card hover:shadow-lg transition-shadow duration-200"
-            >
-              <div class="mb-4">
-                <h3 class="text-lg font-semibold text-gray-900 mb-2">
-                  {{ match.activity?.title }}
-                </h3>
-                <p class="text-gray-600 text-sm mb-3">
-                  {{ match.activity?.description }}
-                </p>
-
-                <div class="flex items-center text-sm text-gray-500 mb-2">
-                  <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
-                    <path
-                      fill-rule="evenodd"
-                      d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z"
-                      clip-rule="evenodd"
-                    />
-                  </svg>
-                  {{ match.activity?.location?.name || formatMeetingRegion(match.meeting_city, match.meeting_district) }}
-                </div>
-
-                <div class="flex items-center text-sm text-gray-500 mb-2">
-                  <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
-                    <path
-                      fill-rule="evenodd"
-                      d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z"
-                      clip-rule="evenodd"
-                    />
-                  </svg>
-                  {{ formatDate(match.match_time) }}
-                </div>
-
-                <span
-                  :class="[
-                    'inline-flex px-2 py-1 text-xs font-semibold rounded-full',
-                    match.status === 'open'
-                      ? 'bg-green-100 text-green-800'
-                      : match.status === 'completed'
-                        ? 'bg-blue-100 text-blue-800'
-                        : 'bg-red-100 text-red-800',
-                  ]"
-                >
-                  {{
-                    match.status === 'open'
-                      ? '進行中'
-                      : match.status === 'completed'
-                        ? '已完成'
-                        : '已取消'
-                  }}
-                </span>
-              </div>
-
-              <div class="flex space-x-2">
-                <router-link
-                  :to="`/matches/${match.id}`"
-                  class="flex-1 btn-secondary text-center text-sm"
-                >
-                  管理揪團
-                </router-link>
-              </div>
-            </div>
-          </div>
+          </article>
         </div>
-
-        <!-- 我參與的揪團 -->
-        <div v-if="activeTab === 'participating'">
-          <div v-if="participatingMatches.length === 0" class="text-center py-12">
-            <p class="text-gray-500 text-lg">您還沒有參與任何揪團</p>
-            <router-link to="/matches" class="btn-primary mt-4 inline-block">
-              瀏覽揪團
-            </router-link>
-          </div>
-          <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            <div
-              v-for="match in participatingMatches"
-              :key="match.id"
-              class="card hover:shadow-lg transition-shadow duration-200"
-            >
-              <div class="mb-4">
-                <h3 class="text-lg font-semibold text-gray-900 mb-2">
-                  {{ match.activity?.title }}
-                </h3>
-                <p class="text-gray-600 text-sm mb-3">
-                  {{ match.activity?.description }}
-                </p>
-
-                <div class="flex items-center text-sm text-gray-500 mb-2">
-                  <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
-                    <path
-                      fill-rule="evenodd"
-                      d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z"
-                      clip-rule="evenodd"
-                    />
-                  </svg>
-                  {{ match.activity?.location?.name || formatMeetingRegion(match.meeting_city, match.meeting_district) }}
-                </div>
-
-                <div class="flex items-center text-sm text-gray-500 mb-2">
-                  <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
-                    <path
-                      fill-rule="evenodd"
-                      d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z"
-                      clip-rule="evenodd"
-                    />
-                  </svg>
-                  {{ formatDate(match.match_time) }}
-                </div>
-
-                <div class="flex items-center text-sm text-gray-500 mb-2">
-                  <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
-                    <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                  主揪: {{ match.organizer?.name }}
-                </div>
-
-                <span
-                  :class="[
-                    'inline-flex px-2 py-1 text-xs font-semibold rounded-full',
-                    match.status === 'open'
-                      ? 'bg-green-100 text-green-800'
-                      : match.status === 'completed'
-                        ? 'bg-blue-100 text-blue-800'
-                        : 'bg-red-100 text-red-800',
-                  ]"
-                >
-                  {{ participationLabel(match.participation_status, match.status) }}
-                </span>
-              </div>
-
-              <div class="flex space-x-2">
-                <router-link
-                  :to="`/matches/${match.id}`"
-                  class="flex-1 btn-primary text-center text-sm"
-                >
-                  查看詳情
-                </router-link>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 歷史揪團 -->
-        <div v-if="activeTab === 'past'">
-          <div v-if="pastMatches.length === 0" class="text-center py-12">
-            <p class="text-gray-500 text-lg">沒有歷史揪團記錄</p>
-          </div>
-          <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            <div
-              v-for="match in pastMatches"
-              :key="match.id"
-              class="card hover:shadow-lg transition-shadow duration-200"
-            >
-              <div class="mb-4">
-                <h3 class="text-lg font-semibold text-gray-900 mb-2">
-                  {{ match.activity?.title }}
-                </h3>
-                <p class="text-gray-600 text-sm mb-3">
-                  {{ match.activity?.description }}
-                </p>
-
-                <div class="flex items-center text-sm text-gray-500 mb-2">
-                  <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
-                    <path
-                      fill-rule="evenodd"
-                      d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z"
-                      clip-rule="evenodd"
-                    />
-                  </svg>
-                  {{ match.activity?.location?.name || formatMeetingRegion(match.meeting_city, match.meeting_district) }}
-                </div>
-
-                <div class="flex items-center text-sm text-gray-500 mb-2">
-                  <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
-                    <path
-                      fill-rule="evenodd"
-                      d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z"
-                      clip-rule="evenodd"
-                    />
-                  </svg>
-                  {{ formatDate(match.match_time) }}
-                </div>
-
-                <div class="flex items-center text-sm text-gray-500 mb-2">
-                  <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
-                    <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                  {{ match.organizer_id === authStore.user?.id ? '主揪' : '參與者' }}
-                  <span v-if="match.organizer_id !== authStore.user?.id" class="ml-1">
-                    · {{ match.organizer?.name }}
-                  </span>
-                </div>
-
-                <span
-                  class="inline-flex px-2 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-800"
-                >
-                  {{ participationLabel(match.participation_status, match.status) ||
-                    (match.status === 'cancelled' ? '已取消' : '已完成') }}
-                </span>
-              </div>
-
-              <div class="flex space-x-2">
-                <router-link
-                  :to="{ name: 'MatchDetails', params: { id: match.id }, hash: match.pending_review_count ? '#match-reviews' : '' }"
-                  :class="match.pending_review_count ? 'btn-primary' : 'btn-secondary'"
-                  class="flex-1 text-center text-sm"
-                >
-                  {{ match.pending_review_count ? `去評價 (${match.pending_review_count})` : '查看詳情' }}
-                </router-link>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      </section>
     </main>
   </div>
 </template>
@@ -304,50 +64,64 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue';
 import { participationLabel } from '@/lib/participation';
-import { formatMeetingRegion, type Match } from '@/lib/matches';
+import { formatMatchTime, formatMeetingRegion, type Match } from '@/lib/matches';
 import { useAuthStore } from '@/stores/auth';
 import ApiService from '@/services/api';
-import { format } from 'date-fns';
-import { zhTW } from 'date-fns/locale';
 import Navigation from '@/components/Navigation.vue';
+import UiIcon from '@/components/UiIcon.vue';
+import CoffeeCup from '@/components/CoffeeCup.vue';
 
 const authStore = useAuthStore();
+const loading = ref(true);
+const error = ref('');
+const activeIndex = ref(0);
+const matches = ref<Match[]>([]);
+const tabs = computed(() => [
+  {
+    key: 'organizing', title: '我發起的', empty: '您還沒有發起過揪團',
+    items: matches.value.filter(m => m.status === 'open' && m.organizer_id === authStore.user?.id),
+  },
+  {
+    key: 'participating', title: '我參與的', empty: '您還沒有參與任何揪團',
+    items: matches.value.filter(m => m.status === 'open' && m.participation_status),
+  },
+  {
+    key: 'history', title: '歷史揪團', empty: '沒有歷史揪團記錄',
+    items: matches.value.filter(m => m.status !== 'open'),
+  },
+]);
+const activeTab = computed(() => tabs.value[activeIndex.value]);
 
-const isLoading = ref(false);
-const activeTab = ref('organizing');
-const myMatches = ref<Match[]>([]);
-const organizedMatches = computed(() => myMatches.value.filter(
-  (match) => match.status === 'open' && match.organizer_id === authStore.user?.id
-));
-const participatingMatches = computed(() => myMatches.value.filter(
-  (match) => match.status === 'open' && match.participation_status
-));
-const pastMatches = computed(() => myMatches.value.filter((match) => match.status !== 'open'));
+function switchTab(index: number) {
+  activeIndex.value = (index + tabs.value.length) % tabs.value.length;
+  document.getElementById(`tab-${activeTab.value.key}`)?.focus();
+}
 
-// 格式化日期
-const formatDate = (date: string | number) => {
-  if (!date) return '未設定';
-  const d = new Date(date);
-  if (isNaN(d.getTime())) return '未設定';
-  return format(d, 'MM月dd日 HH:mm', { locale: zhTW });
-};
+function statusLabel(match: Match) {
+  if (match.status === 'cancelled') return '已取消';
+  if (match.status === 'completed' && match.participation_status === 'approved') return '已完成';
+  return participationLabel(match.participation_status) || (match.status === 'open' ? '進行中' : '已完成');
+}
 
-// 載入揪團數據
-const loadMatches = async () => {
+function statusClass(match: Match) {
+  if (match.status !== 'open' || match.participation_status === 'withdrawn') return 'bg-gray-100 text-gray-700';
+  if (match.participation_status === 'pending') return 'badge-warning';
+  if (match.participation_status === 'rejected') return 'badge-danger';
+  return 'badge-success';
+}
+
+async function loadMatches() {
+  loading.value = true;
+  error.value = '';
   try {
-    isLoading.value = true;
-
-    const response = await ApiService.getMyMatches();
-    myMatches.value = Array.isArray(response.data?.data) ? response.data.data : [];
-  } catch (error) {
-    console.error('載入揪團失敗:', error);
+    const { data } = await ApiService.getMyMatches();
+    matches.value = data.data;
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '載入揪團失敗';
   } finally {
-    isLoading.value = false;
+    loading.value = false;
   }
-};
+}
 
-onMounted(() => {
-  loadMatches();
-});
-
+onMounted(loadMatches);
 </script>
