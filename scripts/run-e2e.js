@@ -51,7 +51,7 @@ async function freePort() {
   return port;
 }
 
-async function initialize(dir, origin) {
+async function initialize(dir, origin, suite) {
   // Only this disposable config is given to Wrangler. No account, production ID or remote binding.
   const config = join(dir, 'wrangler.json');
   const persistTo = join(dir, 'state');
@@ -75,6 +75,7 @@ async function initialize(dir, origin) {
   const files = (await readdir('migrations')).filter((file) => file.endsWith('.sql')).sort();
   const sql = await Promise.all(files.map((file) => readFile(join('migrations', file), 'utf8')));
   sql.push(await readFile('scripts/reset-test-data.sql', 'utf8'));
+  if (suite !== 'api') sql.push(await readFile('frontend/e2e/farm-fixture.sql', 'utf8'));
   const seed = join(dir, 'seed.sql');
   await writeFile(seed, sql.join('\n'));
   await run(
@@ -109,7 +110,7 @@ async function testSuite(name) {
   let worker;
   try {
     const origin = 'http://' + host + ':' + (await freePort());
-    worker = await initialize(dir, origin);
+    worker = await initialize(dir, origin, name);
     const api = 'http://' + host + ':' + worker.port;
     const response = await fetch(api + '/activities', { redirect: 'error' });
     if (!response.ok || !(await response.json()).data?.length)

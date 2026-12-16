@@ -1,6 +1,7 @@
 // The enclosing query supplies the match row as m.
 export function reviewPartnersSql(viewer: string) {
-  return matchPartnersSql(viewer, "AND m.status = 'completed'");
+  return matchPartnersSql(viewer, `AND m.status = 'completed' AND m.completion_invalid = 0
+    AND (m.host_confirmed_at IS NULL OR mp.confirmed_at IS NOT NULL)`);
 }
 
 export function matchPartnersSql(viewer: string, statusFilter = '') {

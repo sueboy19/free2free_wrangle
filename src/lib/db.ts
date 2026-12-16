@@ -649,7 +649,7 @@ export class DB {
 
   async cleanupExpiredRefreshTokens(): Promise<number> {
     const result = await this.db
-      .prepare("DELETE FROM refresh_tokens WHERE expires_at < datetime('now')")
+      .prepare("DELETE FROM refresh_tokens WHERE unixepoch(expires_at) <= unixepoch()")
       .run();
 
     return result.meta.changes || 0;

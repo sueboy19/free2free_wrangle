@@ -1,7 +1,8 @@
-import { env } from 'cloudflare:test';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { env } from 'cloudflare:workers';
+import { reset } from 'cloudflare:test';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import app from '../../src/index';
-import { JWTManager } from '../../src/lib/jwt';
+import { installAuth, login } from './installAuth';
 import type { User } from '../../src/types';
 import baseSchema from '../../migrations/0001_initial.sql?raw';
 import promotionSchema from '../../migrations/0005_add_promotion_fields.sql?raw';
@@ -13,6 +14,7 @@ import beverageCatalogSchema from '../../migrations/0010_beverage_store_catalog.
 import teaChainCatalogSchema from '../../migrations/0011_50lan_coco_store_catalog.sql?raw';
 import publicationSchema from '../../migrations/0012_activity_publication.sql?raw';
 import moderationSchema from '../../migrations/0013_match_moderation.sql?raw';
+import { installFarm } from './installFarm';
 
 const secret = 'local-integration-test-secret-32-characters';
 const bindings = { ...env, JWT_SECRET: secret };
@@ -30,7 +32,7 @@ async function addApplicant(id: number) {
   const user = await env.DB.prepare(
     "INSERT INTO users (id, social_id, social_provider, name, email) VALUES (?, ?, 'facebook', ?, ?) RETURNING *",
   ).bind(id, 'applicant-' + id, '測試參加者 ' + id, `test-${id}@example.test`).first<User>();
-  return new JWTManager(secret).generateAccessToken(user!);
+  return login(secret, user!);
 }
 
 function request(path: string, token?: string, method = 'GET', body?: object) {
@@ -47,7 +49,8 @@ function catalogUrl(query: Record<string, string> = {}) {
 }
 
 describe('Coffee match workflow', () => {
-  beforeAll(async () => {
+  beforeEach(async () => {
+    await reset();
     await applySql(baseSchema);
     await applySql(promotionSchema);
     await applySql(`
@@ -72,11 +75,74 @@ describe('Coffee match workflow', () => {
     await applySql(teaChainCatalogSchema);
     await applySql(publicationSchema);
     await applySql(moderationSchema);
+    await installFarm(env.DB);
 
-    const jwt = new JWTManager(secret);
+    await installAuth(env.DB);
     const [host, guest] = (await env.DB.prepare('SELECT * FROM users ORDER BY id').all<User>()).results;
-    organizer = await jwt.generateAccessToken(host);
-    applicant = await jwt.generateAccessToken(guest);
+    organizer = await login(secret, host);
+    applicant = await login(secret, guest);
+  });
+
+  it('protects admin alerts, records actions without request bodies and tracks read state', async () => {
+    expect((await request('/admin/security',applicant)).status).toBe(403);
+    await request('/admin/activities/1/publication',organizer,'PUT',{published:false,note:'never-log-this'});
+    await request('/auth/exchange-code',undefined,'POST',{code:'never-log-this'});
+    const restricted = { ...bindings, EDGE_LIMIT: {limit:async()=>({success:false})} };
+    expect((await app.request('/',{},restricted)).status).toBe(429);
+    const list = async () => (await request('/admin/security',organizer)).json<{data:{id:number;unread:number;kind:string}[]}>();
+    const first = await list();
+    expect(first.data.map(e=>e.kind)).toEqual(expect.arrayContaining(['admin_login','denied','admin_action','auth_error','rate']));
+    expect(JSON.stringify(first)).not.toContain('never-log-this');
+    expect(first.data[0].unread).toBe(1);
+    await request('/admin/security/read',organizer,'POST',{id:first.data[0].id});
+    expect((await list()).data[0].unread).toBe(0);
+    await env.DB.prepare('UPDATE users SET is_admin=1 WHERE id=2').run();
+    const other = await (await request('/admin/security',applicant)).json<{data:{unread:number}[]}>();
+    expect(other.data[0].unread).toBe(1);
+  });
+
+  it('bounds activities, reviews and account history and paginates stable timestamps', async () => {
+    await applySql(`INSERT INTO activities(title,target_count,location_id,created_by) VALUES('追加活動',2,1,1);
+      INSERT INTO reviews(match_id,reviewer_id,reviewee_id,score,created_at)
+      VALUES(1,1,2,4,'2024-01-01'),(1,2,1,5,'2024-01-01')`);
+    for (const url of ['/reviews','/matches/1/reviews','/activities','/admin/activities','/user/matches?status=all']) {
+      const base = url+(url.includes('?')?'&':'?');
+      for (const limit of ['0','101','-2','1.5']) expect((await request(base+'limit='+limit,organizer)).status).toBe(400);
+      expect((await request(base+'cursor=bad',organizer)).status).toBe(400);
+      type Result = {data:{id:number}[]; next_cursor?:string};
+      const a = await (await request(base+'limit=1',organizer)).json<Result>();
+      expect(a.data, url).toHaveLength(1);
+      expect(a.next_cursor,url).toBeTruthy();
+      const b = await (await request(base+'limit=1&cursor='+encodeURIComponent(a.next_cursor!),organizer)).json<Result>();
+      expect(b.data, url).toHaveLength(1);
+      expect(b.data[0].id).not.toBe(a.data[0].id);
+    }
+    expect((await request('/user/matches?status=all&limit=1',applicant)).status).toBe(200);
+    expect((await request('/promotions?limit=200')).status).toBe(400);
+  });
+
+  it('summarizes every match while returning only one page and keeps pending confirmations active',async()=>{
+    await applySql(`UPDATE matches SET status='cancelled' WHERE id=2;
+      UPDATE matches SET host_confirmed_at=1234,status='completed' WHERE id=1;
+      WITH RECURSIVE ids(n) AS (SELECT 10 UNION ALL SELECT n+1 FROM ids WHERE n<120)
+      INSERT INTO matches(id,activity_id,organizer_id,match_time,status)
+      SELECT n,1,1,'2026-01-01T00:00:00Z','completed' FROM ids`);
+    const url='/user/matches?status=all&view=';
+    const profile=await (await request(url+'profile&limit=5',organizer)).json<{data:unknown[];summary:unknown}>();
+    expect(profile.data).toHaveLength(5);
+    expect(profile.summary).toMatchObject({hosted:113,completed:112,history:113});
+    const history=await (await request(url+'history',organizer)).json<{data:unknown[];next_cursor:string}>();
+    expect(history.data).toHaveLength(100);
+    const next=await (await request(url+'history&cursor='+encodeURIComponent(history.next_cursor),organizer)).json<{data:unknown[]}>();
+    expect(next.data).toHaveLength(13);
+    expect(await (await request(url+'active',applicant)).json()).toMatchObject({data:[{id:1}],summary:{history:0}});
+    expect(await (await request(url+'history',applicant)).json()).toMatchObject({data:[]});
+  });
+
+  it('alerts administrators when ten admin writes happen within one minute',async()=>{
+    for(let i=0;i<10;i++) await request('/admin/activities/1/publication',organizer,'PUT',{published:i%2===1});
+    const report=await (await request('/admin/security',organizer)).json<{data:{kind:string}[]}>();
+    expect(report.data.filter(r=>r.kind==='admin_burst')).toHaveLength(1);
   });
 
   it('lets the host and each approved guest review each other once after completion', async () => {
@@ -109,6 +175,11 @@ describe('Coffee match workflow', () => {
     expect((await submit(applicant, 1)).status).toBe(409);
     expect((await changeStatus(applicant, 'completed')).status).toBe(403);
     expect((await changeStatus(organizer, 'completed')).status).toBe(200);
+    expect(await detail(organizer)).toMatchObject({ data: { status: 'open', review_partners: [] } });
+    expect((await request(`/matches/${id}/confirm`, applicant, 'POST')).status).toBe(200);
+    await history(organizer, 1);
+    expect((await submit(otherGuest, 1)).status).toBe(400);
+    expect((await request(`/matches/${id}/confirm`, otherGuest, 'POST')).status).toBe(200);
     expect((await changeStatus(organizer, 'open')).status).toBe(409);
     expect((await changeStatus(organizer, 'completed')).status).toBe(200);
     await history(organizer, 2);
@@ -302,6 +373,9 @@ describe('Coffee match workflow', () => {
   });
   it('does not let a stale cancellation override a completed match', async () => {
     const path = '/matches/2/status';
+    await env.DB.prepare("UPDATE matches SET match_time='2020-01-01T01:00:00Z' WHERE id=2").run();
+    await env.DB.prepare("INSERT INTO match_participants(match_id,user_id,status,joined_at) VALUES(2,2,'approved',datetime('now'))").run();
+    expect((await request('/matches/2/confirm', applicant, 'POST')).status).toBe(200);
     expect((await request(path, organizer, 'PUT', { status: 'completed' })).status).toBe(200);
     expect((await request(path, organizer, 'PUT', { status: 'cancelled' })).status).toBe(409);
     expect(await (await request('/matches/2')).json()).toMatchObject({ data: { status: 'completed' } });

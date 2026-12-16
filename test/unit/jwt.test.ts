@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { SignJWT } from 'jose';
 import { JWTManager } from '../../src/lib/jwt';
 import type { User } from '../../src/types';
 
@@ -50,6 +51,34 @@ describe('JWTManager', () => {
 
   it('should throw error for invalid token', async () => {
     await expect(jwtManager.verifyAccessToken('invalid-token')).rejects.toThrow();
+  });
+
+  it('rejects legacy credentials and enforces mutually exclusive token purposes', async () => {
+    const legacy = await new SignJWT({ user_id: mockUser.id })
+      .setProtectedHeader({ alg: 'HS256' }).setIssuedAt().setExpirationTime('15m')
+      .sign(new TextEncoder().encode(secret));
+    const tokens = await jwtManager.generateTokens(mockUser);
+    await expect(jwtManager.verifyAccessToken(legacy)).rejects.toThrow();
+    await expect(jwtManager.verifyRefreshToken(legacy)).rejects.toThrow();
+    await expect(jwtManager.verifyAccessToken(tokens.refresh)).rejects.toThrow();
+    await expect(jwtManager.verifyRefreshToken(tokens.access)).rejects.toThrow();
+  });
+
+  it('expires tokens at their exact deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      const start = Date.parse('2026-12-15T00:00:00Z');
+      vi.setSystemTime(start);
+      const pair = await jwtManager.generateTokens(mockUser);
+      vi.setSystemTime(start + 899999);
+      expect((await jwtManager.verifyAccessToken(pair.access)).user_id).toBe(mockUser.id);
+      vi.setSystemTime(start + 900000);
+      await expect(jwtManager.verifyAccessToken(pair.access)).rejects.toThrow();
+      vi.setSystemTime(start + 604800000);
+      await expect(jwtManager.verifyRefreshToken(pair.refresh)).rejects.toThrow();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('should throw error for secret less than 32 characters', () => {

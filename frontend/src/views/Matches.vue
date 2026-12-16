@@ -15,6 +15,11 @@
         </router-link>
       </div>
 
+      <div class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl bg-[#fff0d8] px-4 py-3 text-sm text-[#73360d]">
+        <strong class="flex items-center gap-2"><UiIcon name="bean" />有效開團 +{{ hostBeans }} 顆</strong>
+        <span>見面後雙方確認，參加者也得 {{ guestBeans }} 顆。主揪成功開團 3 次解鎖皇冠橘貓。</span>
+        <router-link v-if="authStore.isAuthenticated" to="/?farm=rewards" class="ml-auto inline-flex items-center gap-1 font-bold">看主揪獎勵 <UiIcon name="arrow" class="size-4"/></router-link>
+      </div>
       <!-- 搜尋和篩選 -->
       <section aria-label="揪團篩選" class="mb-4">
         <div class="grid grid-cols-2 gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-card sm:p-6 md:grid-cols-4 md:gap-4 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
@@ -88,6 +93,7 @@
               <div><UiIcon name="clock" />{{ formatMatchTime(match.match_time) }}</div>
               <div><UiIcon name="user" />主揪 {{ match.organizer?.name || '未知' }}</div>
             </div>
+            <HostCredit class="mt-3" :credit="match.host_credit" />
           </div>
 
           <!-- 操作按鈕 -->
@@ -151,6 +157,8 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { participationLabel } from '@/lib/participation';
 import CoffeeCup from '@/components/CoffeeCup.vue';
+import HostCredit from '@/components/HostCredit.vue';
+import { hostBeans, guestBeans } from '../../../shared/farmCollection';
 import PromotionDeadline from '@/components/PromotionDeadline.vue';
 import UiIcon from '@/components/UiIcon.vue';
 import { formatMatchTime, formatMeetingRegion, type Match } from '@/lib/matches';

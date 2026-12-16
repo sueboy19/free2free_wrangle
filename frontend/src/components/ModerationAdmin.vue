@@ -22,7 +22,7 @@
             <button type="button" :aria-pressed="entry.id === selectedId" :disabled="saving"
               class="w-full rounded-lg p-3 text-left hover:bg-primary-50" :class="{ 'bg-primary-50': entry.id === selectedId }"
               @click="selectCase(entry.id)">
-              <span class="block text-sm text-gray-600">{{ caseLabels[entry.kind] }} #{{ entry.id }}</span>
+              <span class="block text-sm text-gray-600">{{ entry.automated ? '系統送審' : caseLabels[entry.kind] }} #{{ entry.id }}</span>
               <span class="block break-words font-semibold text-gray-900">{{ entry.match_title }}</span>
               <time class="text-xs text-gray-500">{{ formatModerationTime(entry.created_at) }}</time>
             </button>
@@ -46,7 +46,7 @@
               {{ detail.match_title }}（{{ matchStatusNames[detail.match_status] ?? detail.match_status }}）
             </router-link>
             <p class="mt-2 text-sm text-gray-700">
-              回報人：{{ detail.reporter_name }}（{{ roleFor(detail.reporter_id, detail.reporter_participation) }}）
+              {{ detail.automated ? '系統自動送審 · 主揪' : '回報人' }}：{{ detail.reporter_name }}（{{ roleFor(detail.reporter_id, detail.reporter_participation) }}）
             </p>
             <p class="text-sm text-gray-700">
               對方：{{ detail.counterpart_name }}（{{ roleFor(detail.counterpart_id, detail.counterpart_participation) }}）
@@ -127,6 +127,9 @@ const availableActions = computed(() => {
   if (!entry) return [];
   const options: { key: string; action: ModerationAction; label: string; review_id?: number }[] = [];
   if (entry.status === 'open' && entry.kind === 'dispute') options.push({ key: 'resolve', action: 'resolve', label: '結案' });
+  if (entry.status === 'open' && entry.kind === 'dispute') {
+    options.push({ key: 'invalid', action: 'resolve', label: '查證整團無效並結案（取消信用並沖銷獎勵）' });
+  }
   if (entry.status === 'open' && entry.kind === 'review' && entry.reviews.length) {
     const alreadyHidden = entry.reviews[0].hidden;
     options.push(alreadyHidden
@@ -201,12 +204,14 @@ async function submit() {
   const entry = detail.value;
   const chosen = availableActions.value.find((option) => option.key === selectedAction.value);
   if (!entry || !chosen || saving.value || loadingDetail.value || !note.value.trim()) return;
+  if (chosen.key === 'invalid' && !window.confirm('確定整團未有效完成？本團已領咖啡豆會沖銷，餘額不足將從日後收入抵扣，主揪信用也會重新計算。')) return;
   saving.value = true;
   detailError.value = '';
   confirmation.value = '';
   try {
     await ApiService.decideModerationCase(entry.id, {
       version: entry.version, action: chosen.action, review_id: chosen.review_id, note: note.value.trim(),
+      invalidate_match: chosen.key === 'invalid' || undefined,
     });
     selectedAction.value = '';
     note.value = '';

@@ -1,5 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 
+// These admin fixtures stub the session and admin routes.
+test.beforeEach(async ({ page }) => {
+  await page.route('**/admin/security', r => r.fulfill({ json: { data: [] } }));
+});
+
 import {
   mockLogin,
   logout,
@@ -16,8 +21,8 @@ import {
 // WebKit 無法用 route.fulfill 模擬 302，讓瀏覽器從模擬登入頁導回前端。
 async function mockGoogleRedirect(page: Page, baseURL: string | undefined, code: string) {
   const callback = new URL('/auth/callback', baseURL);
-  callback.searchParams.set('code', code);
-  await page.route('**/auth/google', route => route.fulfill({
+  callback.hash = 'code=' + code;
+  await page.route('**/auth/google?challenge=*', route => route.fulfill({
     contentType: 'text/html',
     body: `<script>location.replace(${JSON.stringify(callback.href)})</script>`,
   }));
@@ -56,8 +61,8 @@ test('訪客瀏覽揪團列表，登入後取消確認不會送出或再次提�
   const redirect = new URL(page.url()).searchParams.get('redirect');
   expect(redirect).toBe(path + '?join=1');
   await page.evaluate(() => {
-    localStorage.setItem('auth_token', 'list-test-token');
-    localStorage.setItem('user', JSON.stringify({ id: 2, name: '參加者' }));
+    sessionStorage.setItem('auth_token', 'list-test-token');
+    sessionStorage.setItem('user', JSON.stringify({ id: 2, name: '參加者' }));
   });
   await page.goto(redirect!);
   await page.getByRole('button', { name: '先不要' }).click();
@@ -166,8 +171,8 @@ test('只有主揪能撤回報名並保留名單', async ({ page }) => {
   const path = '/matches/953';
   let applicationStatus = 'approved';
   await page.addInitScript(() => {
-    localStorage.setItem('auth_token', 'withdraw-test-token');
-    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試主揪' }));
+    sessionStorage.setItem('auth_token', 'withdraw-test-token');
+    sessionStorage.setItem('user', JSON.stringify({ id: 1, name: '測試主揪' }));
   });
   await page.route((url) => url.pathname.endsWith(path), (route) => {
     if (route.request().isNavigationRequest()) return route.continue();
@@ -215,8 +220,8 @@ test('主揪確認取消後保留原連結和報名名單', async ({ page, baseU
   let status = 'open';
   let cancellations = 0;
   await page.addInitScript(() => {
-    localStorage.setItem('auth_token', 'cancel-test-token');
-    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試主揪' }));
+    sessionStorage.setItem('auth_token', 'cancel-test-token');
+    sessionStorage.setItem('user', JSON.stringify({ id: 1, name: '測試主揪' }));
   });
   await page.route((url) => url.pathname.endsWith(path), (route) => {
     if (route.request().isNavigationRequest()) return route.continue();
@@ -269,8 +274,8 @@ test('主揪完成揪團後，雙方能互評並在重新整理後看到結果',
   const reviews = new Map<number, { score: number; comment: string | null }>();
   await page.addInitScript(() => {
     const id = Number(sessionStorage.getItem('review-viewer') || 1);
-    localStorage.setItem('auth_token', `review-test-${id}`);
-    localStorage.setItem('user', JSON.stringify({ id, name: id === 1 ? '測試主揪' : '測試參加者' }));
+    sessionStorage.setItem('auth_token', `review-test-${id}`);
+    sessionStorage.setItem('user', JSON.stringify({ id, name: id === 1 ? '測試主揪' : '測試參加者' }));
   });
   const match = () => ({
     id: 954, status, organizer_id: 1, organizer_name: '測試主揪',
@@ -359,8 +364,8 @@ test('管理員下架前須確認，重新整理仍可找到活動並重新上�
   let published = true;
   const requests: boolean[] = [];
   await page.addInitScript(() => {
-    localStorage.setItem('auth_token', 'test-admin-token');
-    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
+    sessionStorage.setItem('auth_token', 'test-admin-token');
+    sessionStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
   });
   await page.route('**/admin/activities', (route) => route.fulfill({ json: {
     data: [{ id: 119, title: '示範咖啡優惠', store_brand: 'familymart', target_count: 2,
@@ -403,8 +408,8 @@ test('後台單筆與批次刪除有揪團紀錄的活動時提示改用下架',
   const blockedMessage = '選取的活動已有揪團紀錄，請改用「下架」以保留原連結與報名紀錄。';
   const requests: string[] = [];
   await page.addInitScript(() => {
-    localStorage.setItem('auth_token', 'test-admin-token');
-    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
+    sessionStorage.setItem('auth_token', 'test-admin-token');
+    sessionStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
   });
   await page.route('**/admin/activities', (route) => route.fulfill({ json: { data: [
     { id: 119, title: '已有揪團的優惠', store_brand: 'familymart', target_count: 2 },
@@ -442,8 +447,8 @@ test('後台單筆與批次刪除有揪團紀錄的活動時提示改用下架',
 
 test('管理後台可逐筆新增已核對的便利商店和飲料店門市', async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem('auth_token', 'test-admin-token');
-    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
+    sessionStorage.setItem('auth_token', 'test-admin-token');
+    sessionStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
   });
   await page.route('**/admin/activities', (route) => route.fulfill({ json: { data: [] } }));
   await page.route('**/admin/locations', (route) => route.fulfill({ json: { data: [] } }));
@@ -493,8 +498,8 @@ test('管理後台可逐筆新增已核對的便利商店和飲料店門市', as
 
 test('管理後台門市分頁與品牌、地區及店名地址搜尋由 API 處理', async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem('auth_token', 'test-admin-token');
-    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
+    sessionStorage.setItem('auth_token', 'test-admin-token');
+    sessionStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
   });
   await page.route('**/admin/activities', route => route.fulfill({ json: { data: [] } }));
   await page.route('**/admin/locations', route => route.fulfill({ json: { data: [] } }));
@@ -595,8 +600,8 @@ test('管理後台地點可合併縣市、行政區、名稱或地址搜尋', as
     { id: 6, name: '市區集合點', address: '臺北市民生路1號', city: '臺北市', district: null },
   ].map((location) => ({ ...location, latitude: 25.04, longitude: 121.51 }));
   await page.addInitScript(() => {
-    localStorage.setItem('auth_token', 'test-admin-token');
-    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
+    sessionStorage.setItem('auth_token', 'test-admin-token');
+    sessionStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
   });
   await page.route('**/admin/activities', (route) => route.fulfill({ json: { data: [] } }));
   await page.route('**/admin/locations', (route) => route.fulfill({ json: { data: locations } }));
@@ -667,8 +672,8 @@ test('管理後台補填地區會儲存原地點並更新未標記與地區篩�
   let updateRequests = 0;
   let createRequests = 0;
   await page.addInitScript(() => {
-    localStorage.setItem('auth_token', 'test-admin-token');
-    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
+    sessionStorage.setItem('auth_token', 'test-admin-token');
+    sessionStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
   });
   await page.route('**/admin/activities', (route) => route.fulfill({ json: { data: [] } }));
   await page.route('**/admin/locations', (route) => {
@@ -760,8 +765,8 @@ test('管理後台品牌篩選可搭配搜尋與舊期別，全選只包含可�
   ];
   let empty = false;
   await page.addInitScript(() => {
-    localStorage.setItem('auth_token', 'test-admin-token');
-    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
+    sessionStorage.setItem('auth_token', 'test-admin-token');
+    sessionStorage.setItem('user', JSON.stringify({ id: 1, name: '測試管理員', is_admin: true }));
   });
   await page.route('**/admin/activities', (route) => route.fulfill({ json: { data: empty ? [] : rows } }));
   await page.route('**/admin/locations', (route) => route.fulfill({ json: { data: [] } }));
@@ -924,8 +929,8 @@ test('首頁依品牌篩選優惠，切換品牌會重設顯示筆數', async ({
 
 test('個人資料只查詢自己的揪團一次，統計排除未核准的報名', async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem('auth_token', 'profile-test-token');
-    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試用戶', social_provider: 'google' }));
+    sessionStorage.setItem('auth_token', 'profile-test-token');
+    sessionStorage.setItem('user', JSON.stringify({ id: 1, name: '測試用戶', social_provider: 'google' }));
   });
   const data = [
     { id: 1, organizer_id: 1, status: 'completed', activity: { title: '我發起的揪團' } },
@@ -1004,8 +1009,8 @@ test('買一送一排在有期限的滿額贈之前，購買期限和票券兌�
   await expect(cards.first()).toContainText('購買日起 50 天內兌換');
   await expect(cards).toHaveCount(5);
   await page.evaluate(() => {
-    localStorage.setItem('auth_token', 'stock-test-token');
-    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試用戶' }));
+    sessionStorage.setItem('auth_token', 'stock-test-token');
+    sessionStorage.setItem('user', JSON.stringify({ id: 1, name: '測試用戶' }));
   });
   await page.route('**/activities?*', route => route.fulfill({ json: { data } }));
   await page.goto('/matches/create?activity_id=5');
@@ -1029,14 +1034,10 @@ test('萊爾富與 OK 超商可篩選、查看兌換期限及選擇開團', asyn
       eligibility:i===2?'限 APP 會員，同品項':null,redemption_end_date:i===1?'2027-11-05':null,
       source_url:i===2?'https://okapp.ok-net.com.tw/mailbox/6904':null}),
   }));
-  await page.addInitScript(() => {
-    localStorage.setItem('auth_token','store-test');
-    localStorage.setItem('user', JSON.stringify({id:1,name:'測試用戶'}));
-  });
   for (const path of ['**/promotions','**/activities?*']) {
     await page.route(path,route=>route.fulfill({json:{data}}));
   }
-  await page.goto('/');
+  await mockLogin(page, 'organizer');
   const area=page.locator('#coffee-offers');
   const cards=area.locator('article');
   await expect(cards.locator('h3')).toHaveText(['熱拿鐵','大杯極淬莊園拿鐵','大杯美式','大杯特濃美式','精品美式','拿鐵']);
@@ -1068,14 +1069,10 @@ test('超市咖啡按整組折扣排序，全聯與美廉社可篩選並帶入�
     id:i+1, store_brand, title:'[' + store_brand + '] ' + product_name,
     metadata: JSON.stringify({ product_name, deal_type, purchase_channel, redemption_days:i===0?120:null }),
   }));
-  await page.addInitScript(() => {
-    localStorage.setItem('auth_token', 'market-test');
-    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試用戶' }));
-  });
   for (const path of ['**/promotions','**/activities?*']) {
     await page.route(path, route => route.fulfill({ json: { data } }));
   }
-  await page.goto('/');
+  await mockLogin(page, 'organizer');
   const area = page.locator('#coffee-offers');
   const cards = area.locator('article');
   await expect(cards.locator('h3')).toHaveText(['特大杯經典拿鐵','大杯拿鐵','精品美式','特濃拿鐵']);
@@ -1110,13 +1107,9 @@ test('官方合購優惠依整組折扣排序，通路與會員資格在首頁�
     item(6,'特濃拿鐵','2杯88折','全家 APP'),
     item(7,'特選拿鐵','買一送一','全家 APP','限全家會員'),
   ];
-  await page.addInitScript(() => {
-    localStorage.setItem('auth_token', 'channel-test');
-    localStorage.setItem('user', JSON.stringify({ id: 1, name: '測試用戶' }));
-  });
   await page.route('**/promotions', route => route.fulfill({ json: { data } }));
   await page.route('**/activities?*', route => route.fulfill({ json: { data } }));
-  await page.goto('/');
+  await mockLogin(page, 'organizer');
   const cards = page.locator('#coffee-offers article');
   await expect(cards.locator('h3')).toHaveText(['特選拿鐵','阿里山美式','熱拿鐵','大拿鐵','特選美式','特濃拿鐵']);
   await expect(page.locator('#coffee-offers')).not.toContainText(/Health GO|健康幣/);
@@ -1363,8 +1356,8 @@ test('建立揪團按品牌分組，並預選首頁最新的週期優惠', async
 
 test('揪團列表使用 API 篩選、載入下一頁，並直接顯示我的申請狀態', async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem('auth_token', 'filter-test-token');
-    localStorage.setItem('user', JSON.stringify({ id: 2, name: '參加者' }));
+    sessionStorage.setItem('auth_token', 'filter-test-token');
+    sessionStorage.setItem('user', JSON.stringify({ id: 2, name: '參加者' }));
   });
   const listRequests: URLSearchParams[] = [];
   const singleStatusRequests: string[] = [];
@@ -1671,6 +1664,7 @@ test.describe('基本功能導航測試', () => {
 
   test('可以從首頁導航到各頁面', async ({ page }) => {
     const openMobileMenu = async () => {
+      await expect(page.getByRole('navigation', { name: '主選單' })).toBeVisible();
       const menu = page.getByRole('button', { name: '選單' });
       if (await menu.isVisible()) await menu.click();
     };

@@ -1,4 +1,8 @@
+import type { Completion, HostCredit } from '../../../shared/hostCredit';
+
 export interface Match {
+  host_credit?: HostCredit;
+  completion?: Completion;
   id: number;
   activity_id: number;
   organizer_id: number;

@@ -6,7 +6,7 @@
 export async function cleanupExpiredOAuthStates(env: any): Promise<number> {
   try {
     const result = await env.DB.prepare(
-      'DELETE FROM oauth_states WHERE expires_at < datetime("now")'
+      'DELETE FROM oauth_states WHERE unixepoch(expires_at) <= unixepoch()'
     ).run();
 
     if (result.meta.changes > 0) {
@@ -25,7 +25,7 @@ export async function cleanupExpiredOAuthStates(env: any): Promise<number> {
 export async function cleanupExpiredOAuthCodes(env: any): Promise<number> {
   try {
     const result = await env.DB.prepare(
-      'DELETE FROM oauth_codes WHERE expires_at < datetime("now")'
+      'DELETE FROM oauth_codes WHERE unixepoch(expires_at) <= unixepoch()'
     ).run();
 
     if (result.meta.changes > 0) {

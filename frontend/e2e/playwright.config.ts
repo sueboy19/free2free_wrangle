@@ -12,7 +12,7 @@ const config: PlaywrightTestConfig = defineConfig({
   webServer: suite
     ? {
         command:
-          'node node_modules/vite/bin/vite.js --host 127.0.0.1 --strictPort --port ' +
+          'node node_modules/vite/bin/vite.js --config e2e/vite.config.ts --host 127.0.0.1 --strictPort --port ' +
           new URL(baseURL).port,
         cwd: __dirname + '/..',
         url: baseURL,

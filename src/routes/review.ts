@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { page } from '../lib/page';
 import { Errors } from '../lib/errors';
 import { readJsonBody } from '../lib/json';
 import { reviewPartnersSql } from '../lib/matchReviews';
@@ -75,13 +76,7 @@ router.get('/reviews', async (c) => {
     params.push(reviewerId);
   }
 
-  query += ' ORDER BY created_at DESC';
-
-  // Use parameterized query instead of direct binding iteration
-  const stmt = c.env.DB.prepare(query);
-  const result = await stmt.bind(...params).all();
-
-  return c.json({ data: result.results || [] });
+  return c.json(await page(c, query, params, 'created_at'));
 });
 
 router.post('/reviews/:id/like', authMiddleware, async (c) => {

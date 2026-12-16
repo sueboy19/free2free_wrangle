@@ -12,6 +12,7 @@ import {
   joinMatch,
   reviewParticipant,
   closeMatch,
+  completeTogether,
   setupTestData,
 } from './helpers';
 
@@ -100,21 +101,21 @@ describe('E2E 測試 3：審核驗證測試', () => {
     // 創建自己的揪團
     const match = await createMatch(organizerToken, {
       activity_id: 1,
-      match_time: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
+      match_time: new Date(Date.now() + 2500).toISOString(),
     });
     const matchId = match.id;
 
     // 參與者加入
-    await joinMatch(participant1Token, matchId);
-
-    // 先完成揪團
-    await closeMatch(organizerToken, matchId, 'completed');
+    const application = await joinMatch(participant1Token, matchId);
+    const pending = await joinMatch(participant2Token, matchId);
+    expect((await reviewParticipant(organizerToken, matchId, application.data.id, 'approved')).ok).toBe(true);
+    await completeTogether(organizerToken, participant1Token, matchId, match.match_time);
 
     // 嘗試審核
     const reviewResult = await reviewParticipant(
       organizerToken,
       matchId,
-      participant1UserId,
+      pending.data.id,
       'approved'
     );
 

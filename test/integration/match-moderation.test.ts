@@ -1,7 +1,8 @@
-import { env } from 'cloudflare:test';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { env } from 'cloudflare:workers';
+import { reset } from 'cloudflare:test';
+import { beforeEach, describe, expect, it } from 'vitest';
 import app from '../../src/index';
-import { JWTManager } from '../../src/lib/jwt';
+import { installAuth, login } from './installAuth';
 import type { User } from '../../src/types';
 import baseSchema from '../../migrations/0001_initial.sql?raw';
 import promotionSchema from '../../migrations/0005_add_promotion_fields.sql?raw';
@@ -10,6 +11,7 @@ import lifecycleSchema from '../../migrations/0007_promotion_lifecycle.sql?raw';
 import regionSchema from '../../migrations/0008_match_meeting_region.sql?raw';
 import publicationSchema from '../../migrations/0012_activity_publication.sql?raw';
 import moderationSchema from '../../migrations/0013_match_moderation.sql?raw';
+import { installFarm } from './installFarm';
 
 const secret = 'isolated-moderation-test-jwt-secret';
 const bindings = { ...env, JWT_SECRET: secret };
@@ -28,7 +30,8 @@ async function applySql(sql: string) {
 }
 
 describe('Match moderation', () => {
-  beforeAll(async () => {
+  beforeEach(async () => {
+    await reset();
     for (const schema of [baseSchema, promotionSchema, meetingSchema, lifecycleSchema, regionSchema, publicationSchema]) {
       await applySql(schema);
     }
@@ -55,9 +58,10 @@ describe('Match moderation', () => {
     `);
     // Existing reviews remain visible after migration.
     await applySql(moderationSchema);
-    const jwt = new JWTManager(secret);
+    await installFarm(env.DB);
+    await installAuth(env.DB);
     for (const user of (await env.DB.prepare('SELECT * FROM users').all<User>()).results) {
-      tokens[user.id] = await jwt.generateAccessToken(user);
+      tokens[user.id] = await login(secret, user);
     }
   });
 

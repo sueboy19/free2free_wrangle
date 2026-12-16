@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { page } from '../lib/page';
 import { Errors } from '../lib/errors';
 import { readJsonBody } from '../lib/json';
 import { activePromotionSql, promotionWindowSql, PUBLIC_FEED_SQL, syncCoffeePromotions } from '../lib/promotions';
@@ -106,13 +107,10 @@ router.post('/admin/meeting-store-catalog', adminAuthMiddleware, async (c) => {
 router.get('/activities', async (c) => {
   const availableOnly = c.req.query('available') === 'true';
   c.header('Cache-Control', 'no-store');
-  const result = await c.env.DB.prepare(
-    `${ACTIVITIES_WITH_DETAILS}
+  return c.json(await page(c, `${ACTIVITIES_WITH_DETAILS}
      WHERE a.unpublished_by_admin = 0 AND ${PUBLIC_FEED_SQL}
        ${availableOnly ? `AND (a.store_brand IS NULL OR (${activePromotionSql()}))` : ''}
-     ORDER BY a.id DESC`
-  ).all();
-  return c.json({ data: result.results || [] });
+     `));
 });
 
 router.get('/activities/:id', async (c) => {
@@ -136,8 +134,7 @@ router.get('/activities/:id', async (c) => {
 
 // Public endpoint to get all locations (no auth required)
 router.get('/locations', async (c) => {
-  const result = await c.env.DB.prepare('SELECT * FROM locations ORDER BY id DESC').all();
-  return c.json({ data: result.results || [] });
+  return c.json(await page(c, 'SELECT * FROM locations'));
 });
 
 router.get('/locations/:id', async (c) => {
@@ -173,9 +170,9 @@ router.post('/admin/locations', adminAuthMiddleware, async (c) => {
 });
 
 router.get('/admin/locations', adminAuthMiddleware, async (c) => {
-  const { results } = await c.env.DB.prepare('SELECT * FROM locations ORDER BY id DESC').all<Location>();
-  const data = results.map(withLocationRegion);
-  return c.json({ data, total: data.length });
+  const result = await page<Location>(c, 'SELECT * FROM locations');
+  const total = await c.env.DB.prepare('SELECT count(*) FROM locations').first<number>('count(*)');
+  return c.json({ ...result, data: result.data.map(withLocationRegion), total });
 });
 
 router.get('/admin/locations/:id', adminAuthMiddleware, async (c) => {
@@ -262,8 +259,9 @@ router.post('/admin/activities', adminAuthMiddleware, async (c) => {
 
 router.get('/admin/activities', adminAuthMiddleware, async (c) => {
   c.header('Cache-Control', 'private, no-store');
-  const result = await c.env.DB.prepare(`${ACTIVITIES_WITH_DETAILS} ORDER BY a.id DESC`).all();
-  return c.json({ data: result.results || [], total: result.results?.length || 0 });
+  const result = await page(c, ACTIVITIES_WITH_DETAILS);
+  const total = await c.env.DB.prepare('SELECT count(*) FROM activities').first<number>('count(*)');
+  return c.json({ ...result, total });
 });
 
 router.put('/admin/activities/:id/publication', adminAuthMiddleware, async (c) => {
@@ -347,7 +345,7 @@ async function deleteActivitiesWithoutMatches(db: D1Database, ids: number[]) {
 router.delete('/admin/activities/:id', adminAuthMiddleware, async (c) => {
   const rawId = c.req.param('id');
   const id = Number(rawId);
-  if (!/^\d+$/u.test(rawId) || !Number.isSafeInteger(id) || id < 1) {
+  if (!rawId || !/^\d+$/u.test(rawId) || !Number.isSafeInteger(id) || id < 1) {
     throw Errors.validation('請提供有效的活動 ID');
   }
   const deleted = await deleteActivitiesWithoutMatches(c.env.DB, [id]);

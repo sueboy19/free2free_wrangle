@@ -3,6 +3,7 @@
     <Navigation />
     <main class="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
       <h1 class="mb-6 text-2xl font-black sm:text-3xl">站內通知</h1>
+      <SecurityInbox v-if="auth.isAdmin" />
       <div v-if="error" class="card mb-4 space-y-2 text-center">
         <p role="alert" class="text-sm text-red-700">{{ error }}</p>
         <button v-if="!notices.length" type="button" class="btn-secondary" @click="load()">重試</button>
@@ -41,6 +42,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import Navigation from '@/components/Navigation.vue';
+import SecurityInbox from '@/components/SecurityInbox.vue';
+import { useAuthStore } from '@/stores/auth';
+const auth = useAuthStore();
 import UiIcon from '@/components/UiIcon.vue';
 import { actionLabels, caseLabels, formatModerationTime, type ModerationNotice } from '@/lib/moderation';
 import ApiService from '@/services/api';

@@ -16,8 +16,8 @@ test('團員回報、管理者隱藏及恢復評價，雙方可查看處理通�
 
   await page.addInitScript(() => {
     const id = Number(sessionStorage.getItem('moderation-viewer') || 2);
-    localStorage.setItem('auth_token', `moderation-${id}`);
-    localStorage.setItem('user', JSON.stringify({ id, name: ['','測試主揪','測試團員','測試管理員'][id], is_admin: id === 3 }));
+    sessionStorage.setItem('auth_token', `moderation-${id}`);
+    sessionStorage.setItem('user', JSON.stringify({ id, name: ['','測試主揪','測試團員','測試管理員'][id], is_admin: id === 3 }));
   });
 
   async function switchRole(viewer: number, path: string) {
@@ -50,6 +50,7 @@ test('團員回報、管理者隱藏及恢復評價，雙方可查看處理通�
     reviewCaseId = 91;
     return route.fulfill({ status: 201, json: { data: { id: reviewCaseId } } });
   });
+  await page.route('**/admin/security', r => r.fulfill({ json: { data: [] } }));
   await page.route('**/admin/activities', (route) => route.fulfill({ json: { data: [] } }));
   await page.route('**/admin/locations', (route) => route.fulfill({ json: { data: [] } }));
   await page.route('**/admin/moderation/cases?*', (route) => {

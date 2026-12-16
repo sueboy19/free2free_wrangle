@@ -10,6 +10,7 @@ export const actionLabels: Record<ModerationAction, string> = {
 export interface DisputePartner { id: number; name: string }
 
 export interface ModerationCase {
+  automated?: number;
   id: number;
   kind: CaseKind;
   status: CaseStatus;

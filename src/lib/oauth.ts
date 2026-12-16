@@ -73,7 +73,8 @@ export class FacebookOAuthProvider implements OAuthProviderInterface {
   async getUserProfile(accessToken: string): Promise<OAuthProfile> {
     try {
       const response = await fetch(
-        `https://graph.facebook.com/v18.0/me?fields=id,name,email,picture&access_token=${accessToken}`
+        'https://graph.facebook.com/v18.0/me?fields=id,name,email,picture',
+        { headers: { Authorization: 'Bearer ' + accessToken } }
       );
       const data: any = await response.json();
 
@@ -88,7 +89,6 @@ export class FacebookOAuthProvider implements OAuthProviderInterface {
         avatar_url: data.picture?.data?.url,
       };
     } catch (e) {
-      console.error('[Facebook OAuth] Get user profile failed:', e);
       throw new Error('無法獲取用戶資訊');
     }
   }
@@ -235,7 +235,6 @@ export class GoogleOAuthProvider implements OAuthProviderInterface {
         avatar_url: data.picture,
       };
     } catch (e) {
-      console.error('[Google OAuth] Get user profile failed:', e);
       throw new Error('無法獲取 Google 用戶資訊，請重新登入');
     }
   }
@@ -294,7 +293,6 @@ export class LineOAuthProvider implements OAuthProviderInterface {
         avatar_url: data.picture,
       };
     } catch (e) {
-      console.error('[Line OAuth] Get user profile failed:', e);
       throw new Error('無法獲取 Line 用戶資訊，請重新登入');
     }
   }

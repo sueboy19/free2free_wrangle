@@ -12,6 +12,7 @@
           <router-link v-for="link in links" :key="link.to" :to="link.to" class="nav-link"
             :class="{ 'hidden md:flex': link.to !== '/matches', 'is-active': isCurrent(link.to) }">
             {{ link.label }}
+            <span v-if="alerts && link.to === '/notifications'" aria-label="有未讀資安通知" class="ml-1 size-2 rounded-full bg-red-600"></span>
           </router-link>
         </div>
         <router-link v-if="!authStore.isAuthenticated" to="/login"
@@ -24,6 +25,7 @@
           <button ref="menuButton" type="button" class="grid size-11 place-items-center rounded-full hover:bg-primary-50 md:hidden"
             aria-label="選單" aria-controls="mobile-navigation" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">
             <UiIcon :name="menuOpen ? 'close' : 'menu'" class="size-6" />
+            <span v-if="alerts" class="absolute ml-7 mt-[-24px] size-2 rounded-full bg-red-600"></span>
           </button>
         </template>
       </div>
@@ -34,6 +36,7 @@
         class="block rounded-xl px-4 py-3 font-semibold hover:bg-gray-50"
         :class="{ 'bg-primary-50 text-primary-700': isCurrent(link.to) }" @click="menuOpen = false">
         {{ link.label }}
+        <span v-if="alerts && link.to === '/notifications'" class="ml-1 text-xs text-red-700">新告警</span>
       </router-link>
       <button type="button" class="w-full rounded-xl px-4 py-3 text-left font-semibold text-gray-600 hover:bg-red-50"
         @click="menuOpen = false; authStore.logout()">登出</button>
@@ -42,12 +45,32 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, onMounted, onUnmounted } from 'vue';
+import { apiClient } from '@/services/api';
 import { useRoute } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import UiIcon from './UiIcon.vue';
 
 const authStore = useAuthStore();
+const alerts = ref(false);
+let timer: number | undefined;
+async function refreshAlerts() {
+  if (!authStore.isAdmin || document.hidden) return;
+  try {
+    const { data } = await apiClient.get('/admin/security');
+    alerts.value = !!data.data[0]?.unread;
+  } catch { /* The inbox shows errors and provides a retry. */ }
+}
+onMounted(() => {
+  if (!authStore.isAdmin) return;
+  void refreshAlerts();
+  timer = window.setInterval(refreshAlerts, 60000);
+  window.addEventListener('security-read', refreshAlerts);
+});
+onUnmounted(() => {
+  window.clearInterval(timer);
+  window.removeEventListener('security-read', refreshAlerts);
+});
 const route = useRoute();
 const menuOpen = ref(false);
 const menuButton = ref<HTMLButtonElement | null>(null);

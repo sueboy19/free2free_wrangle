@@ -155,7 +155,7 @@ async function runTest() {
     console.log('\n[3] 用戶 A 創建配對...');
     const match = await createMatch(user1Token, {
       activity_id: 1, // 假設存在 activity_id=1
-      match_time: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
+      match_time: new Date(Date.now() + 3000).toISOString(),
       meeting_city: '臺北市',
       meeting_district: '中正區',
     });
@@ -178,9 +178,14 @@ async function runTest() {
       `✓ 審核成功 (參與者 ID: ${updatedParticipant.id}, 狀態: ${updatedParticipant.status})`
     );
 
-    // 6. 用戶 A 關閉配對
-    console.log('\n[6] 用戶 A 關閉配對...');
-    const closedMatch = await closeMatch(user1Token, match.id, 'completed');
+    console.log('\n[6] 約定時間到後雙方確認...');
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, Date.parse(match.match_time) - Date.now() + 75)));
+    await closeMatch(user1Token, match.id, 'completed');
+    const confirmed = await fetch(`${BASE_URL}/matches/${match.id}/confirm`, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + user2Token },
+    });
+    if (!confirmed.ok) throw new Error('參加者確認失敗');
+    const closedMatch = (await confirmed.json()).data;
     console.log(`✓ 配對已關閉 (狀態: ${closedMatch.status})`);
 
     console.log('\n' + '='.repeat(50));

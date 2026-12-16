@@ -15,8 +15,9 @@
     <g v-else transform="rotate(-8 55 54)">
       <path d="M49 17C55 12 45 11 51 5M60 17C66 12 56 11 62 5" />
       <path d="M30 33H80L73 86Q73 90 68 90H42Q37 90 37 86Z" fill="#fffef5"/>
-      <path d="M31 47H79L75 75H35Z" :fill="black ? '#915532' : '#ff8948'"/>
-      <path d="M55 69C53 67 42 60 47 55Q50 52 55 57Q60 52 63 55C68 60 57 67 55 69Z" fill="#fff8e9" stroke="none"/>
+      <path d="M31 47H79L75 75H35Z" :fill="sleeve ?? (black ? '#915532' : '#ff8948')"/>
+      <path v-if="gold" d="m44 55 6 5 5-8 5 8 6-5-3 14H47Z" fill="#ffdf62" stroke-width="1.8"/>
+      <path v-else d="M55 69C53 67 42 60 47 55Q50 52 55 57Q60 52 63 55C68 60 57 67 55 69Z" fill="#fff8e9" stroke="none"/>
       <path d="M32 31V26Q32 23 36 23H74Q78 23 78 26V31" fill="#a36738"/>
       <rect x="27" y="30" width="56" height="8" rx="3" fill="#753e1d"/>
     </g>
@@ -29,5 +30,5 @@
 </template>
 
 <script setup lang="ts">
-defineProps<{ iced?: boolean; black?: boolean }>();
+defineProps<{ iced?: boolean; black?: boolean; sleeve?: string; gold?: boolean }>();
 </script>

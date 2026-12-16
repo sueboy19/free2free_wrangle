@@ -11,7 +11,7 @@
           :class="index === activeIndex ? 'border-primary-500 text-primary-700' : 'border-transparent text-gray-600 hover:text-primary-700'"
           @click="activeIndex = index" @keydown.right.prevent="switchTab(index + 1)" @keydown.left.prevent="switchTab(index - 1)"
           @keydown.home.prevent="switchTab(0)" @keydown.end.prevent="switchTab(tabs.length - 1)">
-          {{ tab.title }} <span class="inline-block">({{ tab.items.length }})</span>
+          {{ tab.title }} <span class="inline-block">({{ tab.key === 'history' ? historyCount ?? tab.items.length : tab.items.length }})</span>
         </button>
       </div>
 
@@ -22,6 +22,9 @@
         <div v-else-if="error" class="card text-center" role="alert">
           <p class="mb-4">{{ error }}</p>
           <button type="button" class="btn-secondary" @click="loadMatches">重試</button>
+        </div>
+        <div v-else-if="activeTab.key === 'history' && !historyReady" class="py-6 text-center" role="status">
+          {{ historyError || '載入歷史揪團中…' }}
         </div>
         <div v-else-if="!activeTab.items.length" class="py-10 text-center">
           <CoffeeCup class="mx-auto mb-4 w-28" />
@@ -49,12 +52,19 @@
               <div v-if="activeTab.key !== 'organizing'" class="flex items-center gap-2">
                 <UiIcon name="user" />{{ match.organizer_id === authStore.user?.id ? '主揪' : '主揪 ' + (match.organizer?.name || '未知') }}
               </div>
+              <HostCredit :credit="match.host_credit" />
             </div>
-            <router-link :to="{ name: 'MatchDetails', params: { id: match.id }, hash: match.pending_review_count ? '#match-reviews' : '' }"
-              :class="match.pending_review_count ? 'btn-primary' : 'btn-secondary'" class="mt-5 text-sm">
-              {{ match.pending_review_count ? `去評價 (${match.pending_review_count})` : activeTab.key === 'organizing' ? '管理揪團' : '查看詳情' }}
+            <router-link :to="{ name: 'MatchDetails', params: { id: match.id }, hash: needsMe(match) ? '#confirm-meeting' : match.pending_review_count ? '#match-reviews' : '' }"
+              :class="match.pending_review_count || needsMe(match) ? 'btn-primary' : 'btn-secondary'" class="mt-5 text-sm">
+              {{ needsMe(match) ? '確認見面' : match.pending_review_count ? `去評價 (${match.pending_review_count})` : activeTab.key === 'organizing' ? '管理揪團' : '查看詳情' }}
             </router-link>
           </article>
+        </div>
+        <div v-if="activeTab.key === 'history' && (cursor || historyError)" class="mt-6 text-center">
+          <p v-if="historyError && historyReady" role="alert">{{ historyError }}</p>
+          <button type="button" class="btn-secondary" :disabled="historyLoading" @click="loadHistory">
+            {{ historyLoading ? '載入中…' : historyError ? '重試載入' : '載入更多歷史揪團' }}
+          </button>
         </div>
       </section>
     </main>
@@ -62,7 +72,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue';
+import { ref, onMounted, computed, watch } from 'vue';
 import { participationLabel } from '@/lib/participation';
 import { formatMatchTime, formatMeetingRegion, type Match } from '@/lib/matches';
 import { useAuthStore } from '@/stores/auth';
@@ -70,12 +80,25 @@ import ApiService from '@/services/api';
 import Navigation from '@/components/Navigation.vue';
 import UiIcon from '@/components/UiIcon.vue';
 import CoffeeCup from '@/components/CoffeeCup.vue';
+import HostCredit from '@/components/HostCredit.vue';
+import { useNow } from '@vueuse/core';
 
 const authStore = useAuthStore();
 const loading = ref(true);
 const error = ref('');
 const activeIndex = ref(0);
 const matches = ref<Match[]>([]);
+const historyCount = ref<number>();
+const historyReady = ref(false);
+const historyLoading = ref(false);
+const historyError = ref('');
+const cursor = ref<string>();
+const now = useNow({ interval: 10000 });
+function needsMe(match: Match) {
+  const c = match.completion;
+  return c && !c.legacy && !c.invalid && c.approved && match.status !== 'cancelled' &&
+    Date.parse(match.match_time) <= now.value.getTime() && !(match.organizer_id === authStore.user?.id ? c.host : c.guest);
+}
 const tabs = computed(() => [
   {
     key: 'organizing', title: '我發起的', empty: '您還沒有發起過揪團',
@@ -83,11 +106,11 @@ const tabs = computed(() => [
   },
   {
     key: 'participating', title: '我參與的', empty: '您還沒有參與任何揪團',
-    items: matches.value.filter(m => m.status === 'open' && m.participation_status),
+    items: matches.value.filter(m => (m.status === 'open' || needsMe(m)) && m.participation_status),
   },
   {
     key: 'history', title: '歷史揪團', empty: '沒有歷史揪團記錄',
-    items: matches.value.filter(m => m.status !== 'open'),
+    items: matches.value.filter(m => m.status !== 'open' && !needsMe(m)),
   },
 ]);
 const activeTab = computed(() => tabs.value[activeIndex.value]);
@@ -98,7 +121,11 @@ function switchTab(index: number) {
 }
 
 function statusLabel(match: Match) {
+  if (match.completion?.invalid) return '無效揪團';
   if (match.status === 'cancelled') return '已取消';
+  if (needsMe(match)) return '待你確認';
+  if (match.status === 'open' && (match.completion?.host || match.completion?.guest)) return '待對方確認';
+  if (match.status === 'completed' && match.completion?.host) return '雙方已確認';
   if (match.status === 'completed' && match.participation_status === 'approved') return '已完成';
   return participationLabel(match.participation_status) || (match.status === 'open' ? '進行中' : '已完成');
 }
@@ -116,6 +143,8 @@ async function loadMatches() {
   try {
     const { data } = await ApiService.getMyMatches();
     matches.value = data.data;
+    historyCount.value = data.summary?.history;
+    historyReady.value = !historyCount.value;
   } catch (err) {
     error.value = err instanceof Error ? err.message : '載入揪團失敗';
   } finally {
@@ -123,5 +152,24 @@ async function loadMatches() {
   }
 }
 
+async function loadHistory() {
+  if (historyLoading.value) return;
+  historyLoading.value = true;
+  historyError.value = '';
+  try {
+    const { data } = await ApiService.getMatchPage('history', cursor.value);
+    const ids = new Set(matches.value.map(match => match.id));
+    matches.value.push(...data.data.filter(item => !ids.has(item.id)));
+    cursor.value = data.next_cursor;
+    historyReady.value = true;
+  } catch (err) {
+    historyError.value = err instanceof Error ? err.message : '載入歷史揪團失敗';
+  } finally {
+    historyLoading.value = false;
+  }
+}
+watch([activeIndex, loading], () => {
+  if (!loading.value && !error.value && activeTab.value.key === 'history' && !historyReady.value) void loadHistory();
+});
 onMounted(loadMatches);
 </script>

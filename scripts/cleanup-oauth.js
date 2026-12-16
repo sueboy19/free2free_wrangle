@@ -30,14 +30,14 @@ async function cleanupOAuth(env) {
     // 清理過期的 oauth_states
     console.log('Cleaning up expired oauth_states...');
     const { stdout: statesResult } = await runCommand(
-      `wrangler d1 execute DB ${flag} ${envFlag} --command='DELETE FROM oauth_states WHERE expires_at < datetime("now")'`
+      `wrangler d1 execute DB ${flag} ${envFlag} --command='DELETE FROM oauth_states WHERE unixepoch(expires_at) <= unixepoch()'`
     );
     console.log(statesResult);
 
     // 清理過期的 oauth_codes
     console.log('\nCleaning up expired oauth_codes...');
     const { stdout: codesResult } = await runCommand(
-      `wrangler d1 execute DB ${flag} ${envFlag} --command='DELETE FROM oauth_codes WHERE expires_at < datetime("now")'`
+      `wrangler d1 execute DB ${flag} ${envFlag} --command='DELETE FROM oauth_codes WHERE unixepoch(expires_at) <= unixepoch()'`
     );
     console.log(codesResult);
 

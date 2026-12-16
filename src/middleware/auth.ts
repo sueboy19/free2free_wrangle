@@ -1,36 +1,31 @@
 import type { Context, Next } from 'hono';
-import { JWTManager } from '../lib/jwt';
+import { activeLogin } from '../lib/authSessions';
 import { Errors } from '../lib/errors';
+import { limitAccount } from './security';
+
+async function authenticate(c: Context<{ Bindings: Env }>, required: boolean) {
+  const header = c.req.header('Authorization');
+  if (!header?.startsWith('Bearer ')) {
+    if (required) throw Errors.unauthorized();
+    return;
+  }
+  const session = await activeLogin(c.env, header.slice(7));
+  if (!session) {
+    if (required) throw Errors.invalidToken();
+    return;
+  }
+  await limitAccount(c, session.user.id);
+  c.set('user' as never, session.user);
+  c.set('sid' as never, session.sid);
+}
 
 export const authMiddleware = async (c: Context<{ Bindings: Env }>, next: Next) => {
-  const authHeader = c.req.header('Authorization');
-  if (!authHeader?.startsWith('Bearer ')) {
-    throw Errors.unauthorized();
-  }
-
-  const jwtManager = new JWTManager(c.env.JWT_SECRET);
-  const payload = await jwtManager.verifyAccessToken(authHeader.slice(7)).catch(() => {
-    throw Errors.invalidToken();
-  });
-  const user = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?')
-    .bind(Number(payload.user_id))
-    .first();
-  if (!user) throw Errors.invalidToken();
-
-  c.set('user' as never, {
-    id: user.id,
-    social_id: user.social_id,
-    social_provider: user.social_provider,
-    name: user.name,
-    email: user.email,
-    avatar_url: user.avatar_url,
-    is_admin: user.is_admin === 1,
-  });
+  await authenticate(c, true);
   await next();
 };
 
 export const adminAuthMiddleware = async (c: Context<{ Bindings: Env }>, next: Next) => {
-  await authMiddleware(c, async () => {});
+  await authenticate(c, true);
 
   const user = c.get('user' as never);
 
@@ -42,43 +37,16 @@ export const adminAuthMiddleware = async (c: Context<{ Bindings: Env }>, next: N
 };
 
 export const organizerAuthMiddleware = async (c: Context<{ Bindings: Env }>, next: Next) => {
-  await authMiddleware(c, async () => {});
+  await authenticate(c, true);
   await next();
 };
 
 export const reviewAuthMiddleware = async (c: Context<{ Bindings: Env }>, next: Next) => {
-  await authMiddleware(c, async () => {});
+  await authenticate(c, true);
   await next();
 };
 
 export const optionalAuthMiddleware = async (c: Context<{ Bindings: Env }>, next: Next) => {
-  try {
-    const authHeader = c.req.header('Authorization');
-
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.substring(7);
-      const jwtManager = new JWTManager(c.env.JWT_SECRET);
-      const payload = await jwtManager.verifyAccessToken(token);
-
-      const user = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?')
-        .bind(Number(payload.user_id))
-        .first();
-
-      if (user) {
-        c.set('user' as never, {
-          id: user.id,
-          social_id: user.social_id,
-          social_provider: user.social_provider,
-          name: user.name,
-          email: user.email,
-          avatar_url: user.avatar_url,
-          is_admin: user.is_admin === 1,
-        });
-      }
-    }
-  } catch {
-    // Ignore errors in optional auth
-  }
-
+  await authenticate(c, false);
   await next();
 };

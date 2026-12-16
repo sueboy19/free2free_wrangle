@@ -41,7 +41,7 @@ export class SessionManager {
 
   async getSession(sessionId: string): Promise<Session | null> {
     const row = await this.db
-      .prepare('SELECT * FROM sessions WHERE id = ? AND expires_at > datetime("now")')
+      .prepare('SELECT * FROM sessions WHERE id = ? AND unixepoch(expires_at) > unixepoch()')
       .bind(sessionId)
       .first<Session>();
 
@@ -79,7 +79,7 @@ export class SessionManager {
 
   async cleanupExpiredSessions(): Promise<number> {
     const result = await this.db
-      .prepare('DELETE FROM sessions WHERE expires_at <= datetime("now")')
+      .prepare('DELETE FROM sessions WHERE unixepoch(expires_at) <= unixepoch()')
       .run();
     return result.meta.changes || 0;
   }

@@ -2,7 +2,13 @@ import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
 import type { Match, MatchQuery, MeetingStore, VisibleMatchReview } from '@/lib/matches';
 import type { CaseStatus, ModerationAction, ModerationCase, ModerationCaseDetail, ModerationNotice, ModerationPage } from '@/lib/moderation';
 import { useToast } from 'vue-toastification';
+import { clearLogin } from '@/lib/loginSession';
 import type { MeetingStoreBrand } from '../../../shared/meetingStoreBrands';
+import type { FarmAction, FarmState } from '../../../shared/coffeeFarm';
+import type { BoardMetric, BoardScope, Leaderboard } from '../../../shared/farmEvents';
+import type { AchievementId } from '../../../shared/farmCollection';
+import type { DecorId } from '../../../shared/farmDecor';
+import type { Grove, TreeAction, TreeInput } from '../../../shared/friendTrees';
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
 // 移除結尾的斜線以避免雙斜線問題
@@ -20,9 +26,8 @@ const apiClient: AxiosInstance = axios.create({
 // 請求攔截器
 apiClient.interceptors.request.use(
   (config) => {
-    // 從 localStorage 獲取 token
-    const token = localStorage.getItem('auth_token');
-    if (token) {
+    const token = sessionStorage.getItem('auth_token');
+    if (token && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -88,6 +93,11 @@ export class ApiError extends Error {
 
 function responseError(response: AxiosResponse): ApiError {
   const { data, status } = response;
+  if (status === 429) {
+    const delay = Number(response.headers['retry-after']);
+    const wait = Number.isSafeInteger(delay) && delay > 0 ? delay + ' 秒後' : '稍後';
+    return new ApiError('操作太頻繁，請在' + wait + '再試', status, 'RATE_LIMITED');
+  }
   const message = typeof data?.error === 'string' ? data.error
     : typeof data?.message === 'string' ? data.message : '操作失敗，請重試';
   return new ApiError(message, status, data?.code || 'REQUEST_FAILED', data?.participation_status);
@@ -105,10 +115,9 @@ apiClient.interceptors.response.use(
     }
 
     const apiError = responseError(error.response);
-    if (apiError.status === 401 && localStorage.getItem('auth_token')) {
-      localStorage.removeItem('auth_token');
-      localStorage.removeItem('user');
-      localStorage.removeItem('refresh_token');
+    const current = sessionStorage.getItem('auth_token');
+    if (apiError.status === 401 && current && error.config?.headers.Authorization === 'Bearer ' + current) {
+      clearLogin();
       useToast().error('登入已過期，請重新登入');
       const { pathname } = window.location;
       const redirect = /^\/matches\/\d+\/?$/.test(pathname)
@@ -120,27 +129,70 @@ apiClient.interceptors.response.use(
   }
 );
 
+export interface MatchSummary { hosted: number; joined: number; completed: number; history: number }
+
+// Existing selectors and sorting use the complete collection.
+// Fetch bounded pages in order, aborting if the server repeats a cursor.
+async function collectPages<T>(url: string, params: Record<string, string | boolean> = {}) {
+  type Page = { data: T[]; next_cursor?: string; total?: number; summary?: MatchSummary };
+  const first = await apiClient.get<Page>(url, { params });
+  const seen = new Set<string>();
+  let cursor = first.data.next_cursor;
+  while (cursor) {
+    if (seen.has(cursor)) throw new Error('分頁資料異常，請重新整理');
+    seen.add(cursor);
+    const next = await apiClient.get<Page>(url, { params: { ...params, cursor } });
+    first.data.data.push(...next.data.data);
+    cursor = next.data.next_cursor;
+  }
+  delete first.data.next_cursor;
+  return first;
+}
+
+export interface FarmOptions {
+  title?: AchievementId | null;
+  startsAt?: number;
+  item?: DecorId;
+  price?: number;
+}
+
 export class ApiService {
-  // 用戶認證相關
-  static async loginWithFacebook() {
-    return apiClient.get('/auth/facebook');
+  static getLeaderboard(metric: BoardMetric, scope: BoardScope) {
+    return apiClient.get<{ data: Leaderboard }>('/farm/leaderboard', { params: { metric, scope } });
   }
 
+  static getTrees() {
+    return apiClient.get<{ data: Grove }>('/farm/trees');
+  }
+
+  static changeTree(partner: number, action: TreeAction, input: TreeInput) {
+    return apiClient.post<{ data: Grove; credited: number; repaid: number }>(`/farm/trees/${partner}/${action}`, input);
+  }
+
+  static getFarm() {
+    return apiClient.get<{ data: FarmState }>('/farm');
+  }
+
+  static updateFarm(action: FarmAction, version: number, options: FarmOptions = {}) {
+    return apiClient.post<{ data: FarmState }>('/farm/' + action, { version, ...options });
+  }
+
+  // 用戶認證相關
   static async getProfile() {
     return apiClient.get('/profile');
   }
 
-  static async logout() {
-    return apiClient.get('/logout');
+  static async logout(access: string) {
+    return apiClient.post('/auth/logout', {}, { headers: { Authorization: 'Bearer ' + access } });
   }
 
   // 揪團活動管理
   static async getActivities(available = false) {
-    return apiClient.get<{ data: Activity[] }>('/activities', { params: available ? { available: true } : undefined });
+    return collectPages<Activity>('/activities', available ? { available: true } : {});
   }
 
   static async getAdminActivities() {
-    return apiClient.get<{ data: Activity[] }>('/admin/activities');
+    return collectPages<Activity>('/admin/activities');
   }
 
   static async getActivity(id: number) {
@@ -171,11 +223,11 @@ export class ApiService {
 
   // 地點管理
   static async getLocations() {
-    return apiClient.get('/locations');
+    return collectPages<ManagedLocation>('/locations');
   }
 
   static async getAdminLocations() {
-    return apiClient.get<{ data: ManagedLocation[]; total: number }>('/admin/locations');
+    return collectPages<ManagedLocation>('/admin/locations');
   }
 
   static async getLocation(id: number) {
@@ -254,12 +306,22 @@ export class ApiService {
     return apiClient.put(`/matches/${id}/status`, { status: 'cancelled' });
   }
 
+  static async confirmMatch(id: number) {
+    return apiClient.post(`/matches/${id}/confirm`);
+  }
+
   static async completeMatch(id: number) {
     return apiClient.put(`/matches/${id}/status`, { status: 'completed' });
   }
 
-  static async getMyMatches() {
-    return apiClient.get('/user/matches', { params: { status: 'all' } });
+  static getMyMatches() {
+    return collectPages<Match>('/user/matches', { status: 'all', view: 'active' });
+  }
+
+  static getMatchPage(view: 'history' | 'profile', cursor?: string) {
+    return apiClient.get<{data: Match[]; next_cursor?: string; summary?: MatchSummary}>('/user/matches', {
+      params: { status: 'all', view, limit: view === 'profile' ? 5 : 20, cursor },
+    });
   }
 
   static async getMatchDetails(id: number, signal?: AbortSignal) {
@@ -302,7 +364,7 @@ export class ApiService {
     return apiClient.get<{ data: ModerationCaseDetail }>(`/admin/moderation/cases/${id}`);
   }
 
-  static decideModerationCase(id: number, decision: { action: ModerationAction; version: number; note: string; review_id?: number }) {
+  static decideModerationCase(id: number, decision: { action: ModerationAction; version: number; note: string; review_id?: number; invalidate_match?: boolean }) {
     return apiClient.post(`/admin/moderation/cases/${id}/actions`, decision);
   }
 
@@ -324,7 +386,7 @@ export class ApiService {
 
   // 咖啡促銷相關
   static async getCoffeePromotions() {
-    return apiClient.get<{ data: CoffeePromotion[] }>('/promotions');
+    return collectPages<CoffeePromotion>('/promotions');
   }
 
   static async importCoffeePromotions() {

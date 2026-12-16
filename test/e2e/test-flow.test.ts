@@ -18,7 +18,7 @@ import {
   createMatch,
   joinMatch,
   reviewParticipant,
-  closeMatch,
+  completeTogether,
   TEST_USERS,
 } from './helpers';
 
@@ -45,7 +45,7 @@ describe('配對完整流程測試', () => {
     // 3. 用戶 A 創建配對
     const match = await createMatch(organizerToken, {
       activity_id: 1, // 假設存在 activity_id=1
-      match_time: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
+      match_time: new Date(Date.now() + 2500).toISOString(),
     });
 
     expect(match.id).toBeDefined();
@@ -71,8 +71,8 @@ describe('配對完整流程測試', () => {
     expect(reviewResult.data).toBeDefined();
     expect(reviewResult.data.status).toBe('approved');
 
-    // 6. 用戶 A 關閉配對
-    const closedMatch = await closeMatch(organizerToken, match.id, 'completed');
+    // 6. 約定時間後雙方確認
+    const closedMatch = await completeTogether(organizerToken, participantToken, match.id, match.match_time);
 
     expect(closedMatch.status).toBe('completed');
     expect(closedMatch.id).toBe(match.id);

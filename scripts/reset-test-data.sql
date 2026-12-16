@@ -10,6 +10,15 @@
 PRAGMA foreign_keys = OFF;
 
 -- 清空所有資料表（按依賴順序）
+DELETE FROM security_reads;
+DELETE FROM security_events;
+DELETE FROM farm_slots;
+DELETE FROM farm_paid;
+DELETE FROM farm_reversals;
+DELETE FROM bean_ledger;
+DELETE FROM friend_trees;
+DELETE FROM farm_encounters;
+DELETE FROM user_farms;
 DELETE FROM moderation_notice_reads;
 DELETE FROM moderation_actions;
 DELETE FROM moderation_cases;

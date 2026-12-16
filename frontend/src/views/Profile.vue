@@ -25,6 +25,17 @@
         </dl>
       </section>
 
+      <section class="card flex flex-wrap items-center justify-between gap-4" aria-labelledby="session-title">
+        <div>
+          <h2 id="session-title" class="text-lg font-extrabold">登入安全</h2>
+          <p class="mt-1 text-sm text-gray-600">登出後，這台裝置和其他裝置都需要重新登入。</p>
+        </div>
+        <button class="btn-secondary text-red-700" :disabled="revoking" @click="revokeAll">
+          {{ revoking ? '撤銷中…' : '登出所有裝置' }}
+        </button>
+        <p v-if="revokeError" role="alert" class="text-sm text-red-700">{{ revokeError }}</p>
+      </section>
+
       <section class="card-elevated" aria-labelledby="recent-title">
         <div class="mb-4 flex items-center justify-between">
           <h2 id="recent-title" class="text-xl font-extrabold">最近活動</h2>
@@ -71,22 +82,33 @@ import CoffeeCup from '@/components/CoffeeCup.vue';
 import { useAuthStore } from '@/stores/auth';
 import { formatMatchTime, type Match } from '@/lib/matches';
 import { participationLabel } from '@/lib/participation';
-import ApiService from '@/services/api';
+import ApiService, { type MatchSummary } from '@/services/api';
 
 const authStore = useAuthStore();
+const revoking = ref(false);
+const revokeError = ref('');
+async function revokeAll() {
+  if (revoking.value || !window.confirm('確定登出所有裝置？包含目前使用的裝置。')) return;
+  revoking.value = true;
+  revokeError.value = '';
+  try { await authStore.logoutAll(); }
+  catch (e) { revokeError.value = e instanceof Error ? e.message : '撤銷失敗，請稍後再試'; }
+  finally { revoking.value = false; }
+}
 const user = computed(() => authStore.user);
 const providers: Record<string, string> = { facebook: 'Facebook', instagram: 'Instagram', google: 'Google', line: 'LINE' };
 const provider = computed(() => providers[user.value?.social_provider ?? ''] ?? user.value?.social_provider);
 const matches = ref<Match[]>([]);
+const summary = ref<MatchSummary>();
 const loading = ref(true);
 const error = ref('');
 
 const hosted = (match: Match) => match.organizer_id === user.value?.id;
 const accepted = (match: Match) => !hosted(match) && match.participation_status === 'approved';
 const stats = computed(() => [
-  { label: '發起揪團數', count: matches.value.filter(hosted).length },
-  { label: '參與數量', count: matches.value.filter(accepted).length },
-  { label: '完成數量', count: matches.value.filter(m => m.status === 'completed' && (hosted(m) || accepted(m))).length },
+  { label: '發起揪團數', count: summary.value?.hosted ?? matches.value.filter(hosted).length },
+  { label: '參與數量', count: summary.value?.joined ?? matches.value.filter(accepted).length },
+  { label: '完成數量', count: summary.value?.completed ?? matches.value.filter(m => m.status === 'completed' && (hosted(m) || accepted(m))).length },
 ]);
 
 function activityStatus(match: Match) {
@@ -105,7 +127,8 @@ async function loadActivities() {
   loading.value = true;
   error.value = '';
   try {
-    const { data } = await ApiService.getMyMatches();
+    const { data } = await ApiService.getMatchPage('profile');
+    summary.value = data.summary;
     matches.value = data.data;
   } catch (err) {
     error.value = err instanceof Error ? err.message : '載入活動失敗';

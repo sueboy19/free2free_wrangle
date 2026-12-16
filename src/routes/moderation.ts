@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { Errors } from '../lib/errors';
+import { positiveId } from '../lib/positiveId';
 import { readJsonBody } from '../lib/json';
 import { matchPartnersSql, reviewPartnersSql } from '../lib/matchReviews';
 import { matchActivityField } from '../lib/promotions';
@@ -11,14 +12,6 @@ const CASE_PAIR_REVIEW = `r.match_id = mc.match_id AND (
   (r.reviewer_id = mc.reporter_id AND r.reviewee_id = mc.counterpart_id) OR
   (r.reviewee_id = mc.reporter_id AND r.reviewer_id = mc.counterpart_id)
 )`;
-
-function positiveId(value: string) {
-  const id = Number(value);
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 1) {
-    throw Errors.validation('編號無效');
-  }
-  return id;
-}
 
 function requiredText(value: unknown, label: string) {
   const text = typeof value === 'string' ? value.trim() : '';
@@ -79,7 +72,7 @@ router.get('/admin/moderation/cases', adminAuthMiddleware, async (c) => {
   const cursor = c.req.query('before');
   c.header('Cache-Control', 'private, no-store');
   const { results } = await c.env.DB.prepare(
-    `SELECT mc.id, mc.kind, mc.status, mc.created_at, ${matchActivityField('title', false)} AS match_title
+    `SELECT mc.id, mc.kind, mc.status, mc.created_at, mc.automated, ${matchActivityField('title', false)} AS match_title
      FROM moderation_cases mc ${CASE_MATCH}
      WHERE mc.status = ?1 AND (?2 IS NULL OR mc.id < ?2)
      ORDER BY mc.id DESC LIMIT 21`
@@ -126,29 +119,34 @@ router.get('/admin/moderation/cases/:id', adminAuthMiddleware, async (c) => {
 router.post('/admin/moderation/cases/:id/actions', adminAuthMiddleware, async (c) => {
   const caseId = positiveId(c.req.param('id'));
   const { id: adminId } = c.get('user' as never) as { id: number };
-  const { action, version, note, review_id } = await readJsonBody(c.req);
+  const { action, version, note, review_id, invalidate_match } = await readJsonBody(c.req);
+  const invalidate = invalidate_match === true;
+  if (invalidate && action !== 'resolve') throw Errors.validation('只能在爭議結案時判定無效');
   if (!['keep', 'hide', 'restore', 'resolve'].includes(action) || !Number.isSafeInteger(version) || version < 0) {
     throw Errors.validation('處理方式或案件版本無效');
   }
   if (review_id != null && (!Number.isSafeInteger(review_id) || review_id < 1 || !['hide', 'restore'].includes(action))) {
     throw Errors.validation('評價編號無效');
   }
-  const decision = requiredText(note, '處理說明');
+  const decision = (invalidate ? '查證揪團無效，取消該團信用與未領獎勵，已領咖啡豆將沖銷。' : '') + requiredText(note, '處理說明');
   const db = c.env.DB;
   // The case version guards all three writes in the same transaction, including concurrent decisions.
   const [insert] = await db.batch([
     db.prepare(
-      `INSERT INTO moderation_actions (case_id, admin_id, case_version, action, note, review_id)
-       SELECT mc.id, ?3, mc.version, ?4, ?5, r.id FROM moderation_cases mc
+      `INSERT INTO moderation_actions (case_id, admin_id, case_version, action, note, review_id, invalidate_match)
+       SELECT mc.id, ?3, mc.version, ?4, ?5, r.id, ?7 FROM moderation_cases mc
        LEFT JOIN reviews r ON r.id = COALESCE(mc.review_id, ?6) AND ${CASE_PAIR_REVIEW}
-       WHERE mc.id = ?1 AND mc.version = ?2 AND (
+       WHERE mc.id = ?1 AND mc.version = ?2 AND ((?7=0 AND mc.automated=0) OR (mc.kind='dispute'
+         AND NOT EXISTS (SELECT 1 FROM matches WHERE id=mc.match_id AND organizer_id=?3)
+         AND NOT EXISTS (SELECT 1 FROM match_participants WHERE match_id=mc.match_id AND user_id=?3)
+         AND ?3 NOT IN (mc.reporter_id, mc.counterpart_id))) AND (
          (mc.kind = 'dispute' AND mc.status = 'open' AND ?4 = 'resolve') OR
          (mc.kind = 'review' AND mc.status = 'open' AND (
            (?4 = 'keep' AND r.hidden = 0) OR (?4 = 'resolve' AND r.hidden = 1)
          )) OR
          ((?6 IS NULL OR r.id = ?6) AND ((?4 = 'hide' AND r.hidden = 0) OR (?4 = 'restore' AND r.hidden = 1)))
        )`
-    ).bind(caseId, version, adminId, action, decision, review_id ?? null),
+    ).bind(caseId, version, adminId, action, decision, review_id ?? null, Number(invalidate)),
     db.prepare(
       `UPDATE reviews SET hidden = CASE ?3 WHEN 'hide' THEN 1 ELSE 0 END
        WHERE ?3 IN ('hide', 'restore') AND id = (

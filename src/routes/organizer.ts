@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
 import { Errors } from '../lib/errors';
+import { positiveId } from '../lib/positiveId';
+import { confirmAttendance } from '../lib/confirmation';
 import { readJsonBody } from '../lib/json';
 import { MATCH_IS_FULL_SQL } from '../lib/matchCapacity';
 import { activePromotionSql, CURRENT_UTC, PROMOTION_SNAPSHOT } from '../lib/promotions';
@@ -94,14 +96,22 @@ router.post('/matches', authMiddleware, async (c) => {
   return c.json({ data: match });
 });
 
+router.post('/matches/:id/confirm', authMiddleware, async (c) => {
+  const user = c.get('user' as never) as { id: number };
+  return c.json({ data: await confirmAttendance(c.env.DB, Number(c.req.param('id')), user.id) });
+});
+
 router.put('/matches/:id/status', authMiddleware, async (c) => {
   const user = c.get('user' as never);
-  const id = parseInt(c.req.param('id'));
+  const id = Number(c.req.param('id'));
   const body = await readJsonBody(c.req);
   const { status } = body;
 
   if (!['open', 'completed', 'cancelled'].includes(status)) {
     throw Errors.validation('Invalid status');
+  }
+  if (status === 'completed') {
+    return c.json({ data: await confirmAttendance(c.env.DB, id, (user as any).id, true) });
   }
 
   // Verify user is the organizer
@@ -109,9 +119,9 @@ router.put('/matches/:id/status', authMiddleware, async (c) => {
 
   const match = await c.env.DB.prepare(
     `UPDATE matches SET status = ?
-     WHERE id = ? AND (status = 'open' OR status = ?)
+     WHERE id = ? AND (status = 'open' OR status = ?) AND (host_confirmed_at IS NULL OR ?='cancelled')
      RETURNING *`,
-  ).bind(status, id, status).first();
+  ).bind(status, id, status, status).first();
   if (!match) throw Errors.conflict('揪團已完成或已取消，請重新整理');
 
   return c.json({ data: match });
@@ -119,12 +129,7 @@ router.put('/matches/:id/status', authMiddleware, async (c) => {
 
 router.post('/matches/:id/join', authMiddleware, async (c) => {
   const user = c.get('user' as never);
-  const matchIdParam = c.req.param('id');
-  const matchId = parseInt(matchIdParam);
-
-  if (!matchId || isNaN(matchId)) {
-    throw Errors.validation('無效的揪團 ID');
-  }
+  const matchId = positiveId(c.req.param('id'));
 
   const userId = (user as any).id;
 
@@ -132,7 +137,7 @@ router.post('/matches/:id/join', authMiddleware, async (c) => {
     `INSERT INTO match_participants (match_id, user_id, status, joined_at)
      SELECT m.id, ?, 'pending', datetime('now')
      FROM matches m JOIN activities a ON a.id = m.activity_id
-     WHERE m.id = ? AND m.status = 'open' AND m.organizer_id <> ?
+     WHERE m.id = ? AND m.status = 'open' AND m.completion_invalid=0 AND m.organizer_id <> ?
        AND m.match_time > ${CURRENT_UTC} AND NOT ${MATCH_IS_FULL_SQL}
      ON CONFLICT (match_id, user_id) DO NOTHING
      RETURNING *`
@@ -162,9 +167,8 @@ router.post('/matches/:id/join', authMiddleware, async (c) => {
 
 router.put('/matches/:matchId/participants/:participantId', organizerAuthMiddleware, async (c) => {
   const user = c.get('user' as never);
-  const participantId = c.req.param('participantId');
-  const matchIdParam = c.req.param('matchId');
-  const matchId = parseInt(matchIdParam);
+  const participantId = positiveId(c.req.param('participantId'));
+  const matchId = positiveId(c.req.param('matchId'));
   const body = await readJsonBody(c.req);
   const { status } = body;
 
@@ -178,10 +182,11 @@ router.put('/matches/:matchId/participants/:participantId', organizerAuthMiddlew
   const updatedParticipant = await c.env.DB.prepare(
     `UPDATE match_participants SET status = ?1
      WHERE id = ?2 AND match_id = ?3
-       AND (status = 'pending' OR (?1 = 'withdrawn' AND status = 'approved'))
+       AND confirmed_at IS NULL AND (status = 'pending' OR (?1 = 'withdrawn' AND status = 'approved'))
        AND EXISTS (
          SELECT 1 FROM matches m JOIN activities a ON a.id = m.activity_id
          WHERE m.id = ?3 AND m.organizer_id = ?4 AND m.status = 'open'
+           AND m.host_confirmed_at IS NULL AND m.completion_invalid=0
            AND (?1 <> 'approved' OR NOT ${MATCH_IS_FULL_SQL})
        )
      RETURNING *`
@@ -211,12 +216,14 @@ router.put('/matches/:matchId/participants/:participantId', organizerAuthMiddlew
 
 router.delete('/matches/:id', authMiddleware, async (c) => {
   const user = c.get('user' as never);
-  const id = parseInt(c.req.param('id'));
+  const id = positiveId(c.req.param('id'));
 
   // Verify user is the organizer
   await verifyOrganizer(c.env.DB, id, (user as any).id);
 
-  const noCases = 'NOT EXISTS (SELECT 1 FROM moderation_cases WHERE match_id = ?1)';
+  const noCases = `NOT EXISTS (SELECT 1 FROM moderation_cases WHERE match_id = ?1)
+    AND NOT EXISTS (SELECT 1 FROM matches WHERE id=?1 AND host_confirmed_at IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM match_participants WHERE match_id=?1 AND confirmed_at IS NOT NULL)`;
   const [, , , result] = await c.env.DB.batch([
     c.env.DB.prepare(`DELETE FROM review_likes WHERE ${noCases} AND review_id IN (SELECT id FROM reviews WHERE match_id = ?1)`).bind(id),
     c.env.DB.prepare(`DELETE FROM reviews WHERE match_id = ?1 AND ${noCases}`).bind(id),
@@ -226,6 +233,7 @@ router.delete('/matches/:id', authMiddleware, async (c) => {
   if (!result.meta.changes && await c.env.DB.prepare('SELECT id FROM moderation_cases WHERE match_id = ? LIMIT 1').bind(id).first()) {
     throw Errors.conflict('此揪團涉及回報案件，須保留供審查');
   }
+  if (!result.meta.changes) throw Errors.conflict('已有見面確認紀錄，無法刪除揪團');
 
   return c.json({ success: (result.meta.changes || 0) > 0 });
 });

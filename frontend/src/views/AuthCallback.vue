@@ -22,6 +22,7 @@ import { useToast } from 'vue-toastification';
 import { useRouter } from 'vue-router';
 import { apiClient } from '@/services/api';
 import { LOGIN_REDIRECT_KEY, loginRedirect } from '@/lib/loginRedirect';
+import { VERIFIER } from '@/lib/loginSession';
 import type { User } from '@/stores/auth';
 
 const authStore = useAuthStore();
@@ -49,8 +50,10 @@ const errorHint = computed(() => {
 
 onMounted(async () => {
   try {
-    // 從 URL query 參數讀取 code 和 error
-    const params = new URLSearchParams(window.location.search);
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    history.replaceState(history.state, '', window.location.pathname);
+    const verifier = sessionStorage.getItem(VERIFIER);
+    sessionStorage.removeItem(VERIFIER);
     const code = params.get('code');
     const oauthError = params.get('error');
 
@@ -61,28 +64,25 @@ onMounted(async () => {
       return;
     }
 
-    if (!code) {
-      error.value = '未找到授權碼';
+    if (!code || !verifier) {
+      error.value = '登入授權已失效，請在原分頁重新登入';
       toast.error(error.value);
       return;
     }
 
     // 用 code 換取 token
-    const response = await apiClient.post('/auth/exchange-code', { code });
+    const response = await apiClient.post('/auth/exchange-code', { code, verifier });
 
     const {
       access_token,
-      refresh_token,
       user: userData,
     } = response.data as {
       access_token: string;
-      refresh_token: string;
       user: User;
     };
 
     // 設置 session
     authStore.setSession(userData, access_token);
-    localStorage.setItem('refresh_token', refresh_token);
 
     toast.success(`歡迎，${userData.name}！`);
 

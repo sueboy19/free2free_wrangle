@@ -1,11 +1,11 @@
 import { Hono } from 'hono';
 import { OAuthProviderFactory, generateCodeVerifier, type OAuthConfig } from '../lib/oauth';
-import { JWTManager } from '../lib/jwt';
-import { SessionManager } from '../lib/session';
+import { getCookie, setCookie } from 'hono/cookie';
+import { digest, issueLogin, rotateLogin } from '../lib/authSessions';
 import { authMiddleware } from '../middleware/auth';
 import { readJsonBody } from '../lib/json';
 import { Errors } from '../lib/errors';
-import type { SocialProvider } from '../types';
+import type { SocialProvider, User } from '../types';
 
 const router = new Hono<{ Bindings: Env }>();
 
@@ -38,478 +38,152 @@ function createOAuthConfig(provider: string, env: Env, redirectUri: string): OAu
   };
 }
 
-// This must come BEFORE /auth/:provider to avoid route conflicts
-router.get('/auth/me', authMiddleware, async (c) => {
-  const user = c.get('user' as never);
+const proofPattern = /^[0-9a-f]{64}$/;
+const ttl = 300;
+function cookieSettings(env: Env) {
+  const secure = env.ENVIRONMENT === 'production' || env.BACKEND_API_BASE_URL.startsWith('https://');
+  return {
+    name: secure ? '__Host-f2f-login' : 'f2f-login',
+    options: { httpOnly: true, sameSite: 'Lax' as const, secure, path: '/', maxAge: ttl },
+  };
+}
 
-  if (!user) {
-    throw Errors.unauthorized();
+async function findOrCreate(db: D1Database, provider: SocialProvider, profile: {
+  id: string; name: string; email: string; avatar_url?: string;
+}) {
+  if (typeof profile.id !== 'string' || !profile.id || typeof profile.name !== 'string' || !profile.name) {
+    throw Errors.oauth('無法確認登入身分，請重新登入');
   }
+  const [, result] = await db.batch([
+    db.prepare(`INSERT INTO users (social_id, social_provider, name, email, avatar_url, is_admin)
+      VALUES (?,?,?,?,?,0) ON CONFLICT(social_id,social_provider) DO NOTHING`)
+      .bind(profile.id, provider, profile.name, profile.email || '', profile.avatar_url || null),
+    db.prepare('SELECT * FROM users WHERE social_id=? AND social_provider=?').bind(profile.id, provider),
+  ]);
+  const row = result.results[0] as Omit<User, 'is_admin'> & { is_admin: number } | undefined;
+  if (!row) throw Errors.internal();
+  return { ...row, is_admin: row.is_admin === 1 };
+}
 
-  return c.json({ user });
+async function readUser(db: D1Database, id: number) {
+  const row = await db.prepare('SELECT * FROM users WHERE id=?').bind(id).first<User>();
+  if (!row) throw Errors.invalidToken();
+  return { ...row, is_admin: !!row.is_admin };
+}
+
+router.use('/auth/*', async (c, next) => {
+  c.header('Cache-Control', 'private, no-store');
+  c.header('Referrer-Policy', 'no-referrer');
+  await next();
 });
 
-router.get('/auth/:provider', async (c) => {
+router.get('/auth/me', authMiddleware, c => c.json({ user: c.get('user' as never) }));
+router.get('/profile', authMiddleware, c => {
+  c.header('Cache-Control', 'private, no-store');
+  return c.json({ data: c.get('user' as never) });
+});
+
+router.get('/auth/:provider', async c => {
   const provider = c.req.param('provider') as SocialProvider;
-
-  if (!SUPPORTED_PROVIDERS.includes(provider)) {
-    throw Errors.validation('Invalid OAuth provider');
-  }
-
-  // 使用固定的前端回調 URL（從環境變量讀取，或使用默認值）
-  const frontendCallbackUrl =
-    `${c.env.FRONTEND_URL}/auth/callback` || 'http://localhost:3000/auth/callback';
-
-  const redirectUri = `${c.env.BACKEND_API_BASE_URL}/auth/${provider}/callback`;
-
-  const config = createOAuthConfig(provider, c.env, redirectUri);
-  const oauthProvider = OAuthProviderFactory.createProvider(provider, config);
-
-  // 生成隨機 state 並存儲到數據庫（防止 CSRF 攻擊）
+  if (!SUPPORTED_PROVIDERS.includes(provider)) throw Errors.validation('Invalid OAuth provider');
+  const challenge = c.req.query('challenge');
+  if (!challenge || !proofPattern.test(challenge)) throw Errors.validation('請從新版登入頁重新登入');
+  const redirect = c.env.BACKEND_API_BASE_URL + '/auth/' + provider + '/callback';
+  const oauth = OAuthProviderFactory.createProvider(provider, createOAuthConfig(provider, c.env, redirect));
   const state = crypto.randomUUID();
-  const stateExpiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString(); // 5分鐘過期
-
-  // 對於需要 PKCE 的 provider (Google, Line)，生成並存儲 codeVerifier
-  let codeVerifier: string | undefined;
-  if (OAuthProviderFactory.requiresPKCE(provider)) {
-    codeVerifier = generateCodeVerifier();
-    await c.env.DB.prepare(
-      `INSERT INTO oauth_states (state, code_verifier, expires_at, created_at)
-       VALUES (?, ?, ?, datetime('now'))`
-    )
-      .bind(state, codeVerifier, stateExpiresAt)
-      .run();
-  } else {
-    await c.env.DB.prepare(
-      `INSERT INTO oauth_states (state, expires_at, created_at)
-       VALUES (?, ?, datetime('now'))`
-    )
-      .bind(state, stateExpiresAt)
-      .run();
-  }
-
-  const authUrl = OAuthProviderFactory.requiresPKCE(provider)
-    ? oauthProvider.getAuthUrl(state, codeVerifier!)
-    : oauthProvider.getAuthUrl(state);
-
-  return c.redirect(authUrl, 302);
+  const browser = crypto.randomUUID();
+  const verifier = OAuthProviderFactory.requiresPKCE(provider) ? generateCodeVerifier() : undefined;
+  const url = oauth.getAuthUrl(state, verifier);
+  await c.env.DB.prepare(`INSERT INTO login_states
+    (state_hash, provider, browser_hash, client_challenge, provider_verifier, expires_at)
+    VALUES (?,?,?,?,?,unixepoch()+?)`)
+    .bind(await digest(state), provider, await digest(browser), challenge, verifier ?? null, ttl).run();
+  // Only the top-level API redirect needs a cookie. The SPA exchange uses a separate per-tab proof.
+  const cookie = cookieSettings(c.env);
+  setCookie(c, cookie.name, browser, cookie.options);
+  return c.redirect(url);
 });
 
-router.get('/auth/:provider/callback', async (c) => {
+router.get('/auth/:provider/callback', async c => {
   const provider = c.req.param('provider') as SocialProvider;
-  if (!SUPPORTED_PROVIDERS.includes(provider)) {
-    throw Errors.validation('Invalid OAuth provider');
-  }
-
-  const code = c.req.query('code');
+  if (!SUPPORTED_PROVIDERS.includes(provider)) throw Errors.validation('Invalid OAuth provider');
+  const callback = c.env.FRONTEND_URL + '/auth/callback';
+  const fail = (message: string) => c.redirect(callback + '#error=' + encodeURIComponent(message));
+  const cookie = cookieSettings(c.env);
+  const browser = getCookie(c, cookie.name);
   const state = c.req.query('state');
-
-  // 檢查 OAuth provider 返回的錯誤參數（用戶取消授權等）
-  const error = c.req.query('error');
-  const errorCode = c.req.query('error_code');
-  const errorReason = c.req.query('error_reason');
-  const errorDescription = c.req.query('error_description');
-
-  if (error) {
-    console.error(
-      '[OAuth Callback] Provider returned error:',
-      JSON.stringify({
-        provider,
-        error,
-        error_code: errorCode,
-        error_reason: errorReason,
-        error_description: errorDescription,
-        timestamp: new Date().toISOString(),
-      })
-    );
-
-    // 根據錯誤類型顯示不同的錯誤訊息
-    let errorMessage = '登入失敗，請重試';
-
-    if (errorReason === 'user_denied' || errorCode === '200') {
-      // 用戶取消授權
-      errorMessage = '您已取消授權，如需登入請重新點擊登入按鈕';
-    } else if (errorReason === 'user_cancelled') {
-      // 用戶關閉登入視窗
-      errorMessage = '登入已取消';
-    } else if (error === 'access_denied') {
-      // 拒絕存取權限
-      errorMessage = '您拒絕了必要的權限，如需使用本服務請重新授權';
-    } else {
-      // 其他錯誤
-      errorMessage = errorDescription || '登入失敗，請重試';
-    }
-
-    // 重定向到前端並帶錯誤訊息
-    const frontendCallbackUrl =
-      `${c.env.FRONTEND_URL}/auth/callback` || 'http://localhost:3000/auth/callback';
-    const redirectUrl = `${frontendCallbackUrl}?error=${encodeURIComponent(errorMessage)}`;
-
-    return c.redirect(redirectUrl, 302);
-  }
-
-  if (!code) {
-    console.error(
-      '[OAuth Callback] Missing authorization code:',
-      JSON.stringify({
-        provider,
-        timestamp: new Date().toISOString(),
-      })
-    );
-    const frontendCallbackUrl =
-      `${c.env.FRONTEND_URL}/auth/callback` || 'http://localhost:3000/auth/callback';
-    const redirectUrl = `${frontendCallbackUrl}?error=${encodeURIComponent('授權碼丟失，請重新登入')}`;
-    return c.redirect(redirectUrl, 302);
-  }
-
-  if (!state) {
-    console.error(
-      '[OAuth Callback] Missing state parameter:',
-      JSON.stringify({
-        provider,
-        timestamp: new Date().toISOString(),
-      })
-    );
-    throw Errors.validation('授權碼無效，請重新登入');
-  }
-
-  // 驗證 state（防止 CSRF 攻擊）並取得 code_verifier（如果需要 PKCE）
-  const stateRecord = await c.env.DB.prepare(
-    'SELECT * FROM oauth_states WHERE state = ? AND expires_at > datetime("now")'
-  )
-    .bind(state)
-    .first();
-
-  if (!stateRecord) {
-    console.error(
-      '[OAuth State] Invalid or expired state:',
-      JSON.stringify({
-        provider,
-        state,
-        timestamp: new Date().toISOString(),
-      })
-    );
-    throw Errors.validation('授權已過期，請重新登入');
-  }
-
-  // 刪除已使用的 state（一次性使用）
-  await c.env.DB.prepare('DELETE FROM oauth_states WHERE state = ?').bind(state).run();
-
-  // 取得 code_verifier（對於需要 PKCE 的 provider）
-  const codeVerifier = stateRecord.code_verifier as string | undefined;
-
-  // 使用固定的前端回調 URL（從環境變量讀取）
-  const frontendCallbackUrl =
-    `${c.env.FRONTEND_URL}/auth/callback` || 'http://localhost:3000/auth/callback';
-
-  const redirectUri = `${c.env.BACKEND_API_BASE_URL}/auth/${provider}/callback`;
-
-  const config = createOAuthConfig(provider, c.env, redirectUri);
-  const oauthProvider = OAuthProviderFactory.createProvider(provider, config);
-
-  // 對於需要 PKCE 的 provider，傳入 codeVerifier
-  const accessToken = OAuthProviderFactory.requiresPKCE(provider)
-    ? await oauthProvider.exchangeCodeForToken(code, codeVerifier)
-    : await oauthProvider.exchangeCodeForToken(code);
-
-  const profile = await oauthProvider.getUserProfile(accessToken);
-
-  let user = await c.env.DB.prepare(
-    'SELECT * FROM users WHERE social_id = ? AND social_provider = ?'
-  )
-    .bind(profile.id, provider)
-    .first();
-
-  if (!user) {
-    const result = await c.env.DB.prepare(
-      `INSERT INTO users (social_id, social_provider, name, email, avatar_url, is_admin)
-         VALUES (?, ?, ?, ?, ?, 0)`
-    )
-      .bind(profile.id, provider, profile.name, profile.email || '', profile.avatar_url || null)
-      .run();
-
-    user = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?')
-      .bind(result.meta.last_row_id)
-      .first();
-  }
-
-  if (!user) {
-    throw new Error('Failed to create user');
-  }
-
-  const jwtManager = new JWTManager(c.env.JWT_SECRET);
-
-  const userData = {
-    id: user.id as number,
-    social_id: user.social_id as string,
-    social_provider: user.social_provider as SocialProvider,
-    name: user.name as string,
-    email: user.email as string,
-    avatar_url: user.avatar_url as string | undefined,
-    is_admin: (user.is_admin as unknown as number) === 1,
-    created_at: user.created_at as number,
-    updated_at: user.updated_at as number,
-  };
-
-  const tokens = await jwtManager.generateTokens(userData);
-
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-
-  await c.env.DB.prepare(
-    `INSERT INTO refresh_tokens (user_id, token, expires_at, created_at)
-     VALUES (?, ?, ?, datetime('now'))`
-  )
-    .bind(user.id, tokens.refresh, expiresAt)
-    .run();
-
-  const sessionManager = new SessionManager(c.env.DB);
-  await sessionManager.createSession(user.id as number, { ...userData });
-
-  // 生成短期 code（5 分鐘），用於換取 token
-  const authCode = crypto.randomUUID();
-  const codeExpiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
-
-  // 儲存 code 對應的 token 和 user
-  await c.env.DB.prepare(
-    `INSERT INTO oauth_codes (code, user_id, access_token, refresh_token, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, datetime('now'))`
-  )
-    .bind(authCode, user.id, tokens.access, tokens.refresh, codeExpiresAt)
-    .run();
-
-  // 重定向到前端 /auth/callback?code=...（用 query 參數而不是 hash）
-  const redirectUrl = `${frontendCallbackUrl}?code=${authCode}`;
-
-  return c.redirect(redirectUrl, 302);
-});
-
-router.post('/auth/refresh', async (c) => {
-  const body = await readJsonBody(c.req);
-  const refreshToken = body.refresh_token;
-
-  if (!refreshToken) {
-    throw Errors.validation('Refresh token is required');
-  }
-
-  const jwtManager = new JWTManager(c.env.JWT_SECRET);
-  const payload = await jwtManager.verifyRefreshToken(refreshToken).catch(() => {
-    throw Errors.invalidToken();
-  });
-
-  const tokenRecord = await c.env.DB.prepare(
-    'SELECT * FROM refresh_tokens WHERE token = ? AND expires_at > datetime("now")'
-  )
-    .bind(refreshToken)
-    .first();
-
-  if (!tokenRecord) {
-    throw Errors.invalidToken();
-  }
-
-  const user = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?')
-    .bind(payload.user_id)
-    .first();
-
-  if (!user) {
-    throw Errors.notFound('User');
-  }
-
-  const userData = {
-    id: user.id as number,
-    social_id: user.social_id as string,
-    social_provider: user.social_provider as SocialProvider,
-    name: user.name as string,
-    email: user.email as string,
-    avatar_url: user.avatar_url as string | undefined,
-    is_admin: (user.is_admin as unknown as number) === 1,
-    created_at: user.created_at as number,
-    updated_at: user.updated_at as number,
-  };
-
-  const newTokens = await jwtManager.generateTokens(userData);
-
-  await c.env.DB.prepare('DELETE FROM refresh_tokens WHERE token = ?').bind(refreshToken).run();
-
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-
-  await c.env.DB.prepare(
-    `INSERT INTO refresh_tokens (user_id, token, expires_at, created_at)
-     VALUES (?, ?, ?, datetime('now'))`
-  )
-    .bind(user.id, newTokens.refresh, expiresAt)
-    .run();
-
-  return c.json({
-    tokens: {
-      access: newTokens.access,
-      refresh: newTokens.refresh,
-    },
-  });
-});
-
-router.post('/auth/logout', async (c) => {
+  if (!state || state.length !== 36 || !browser) return fail('授權已過期，請重新登入');
+  const tx = await c.env.DB.prepare(`DELETE FROM login_states
+    WHERE state_hash=? AND provider=? AND browser_hash=? AND expires_at>unixepoch()
+    RETURNING client_challenge,provider_verifier`)
+    .bind(await digest(state), provider, await digest(browser))
+    .first<{ client_challenge: string; provider_verifier: string | null }>();
+  if (!tx) return fail('授權已過期，請重新登入');
+  setCookie(c, cookie.name, '', { ...cookie.options, maxAge: 0 });
+  const code = c.req.query('code');
+  if (c.req.query('error') || !code) return fail('授權取消或失敗，請重新登入');
+  const redirect = c.env.BACKEND_API_BASE_URL + '/auth/' + provider + '/callback';
+  const oauth = OAuthProviderFactory.createProvider(provider, createOAuthConfig(provider, c.env, redirect));
+  let profile;
   try {
-    const body = await readJsonBody(c.req);
-    const refreshToken = body.refresh_token;
-    const sessionId = body.session_id;
-
-    if (refreshToken) {
-      await c.env.DB.prepare('DELETE FROM refresh_tokens WHERE token = ?').bind(refreshToken).run();
-    }
-
-    if (sessionId) {
-      await c.env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(sessionId).run();
-    }
-
-    return c.json({ message: 'Logged out successfully' });
+    const token = await oauth.exchangeCodeForToken(code, tx.provider_verifier ?? undefined);
+    profile = await oauth.getUserProfile(token);
   } catch {
-    return c.json({ message: 'Logged out successfully' });
+    return fail('無法完成授權，請重新登入');
   }
+  const user = await findOrCreate(c.env.DB, provider, profile);
+  const ticket = crypto.randomUUID();
+  await c.env.DB.prepare(`INSERT INTO login_codes (code_hash,user_id,client_challenge,expires_at)
+    VALUES (?,?,?,unixepoch()+?)`).bind(await digest(ticket), user.id, tx.client_challenge, ttl).run();
+  return c.redirect(callback + '#code=' + ticket);
 });
 
-// Exchange OAuth code for tokens
-router.post('/auth/exchange-code', async (c) => {
-  const body = await readJsonBody(c.req);
-  const { code } = body;
-
-  if (!code) {
-    throw Errors.validation('Code is required');
+router.post('/auth/exchange-code', async c => {
+  const { code, verifier, include_refresh } = await readJsonBody(c.req);
+  if (typeof code !== 'string' || code.length !== 36 || typeof verifier !== 'string' || !proofPattern.test(verifier)) {
+    throw Errors.validation('登入資料無效，請重新登入');
   }
-
-  // Get code from database
-  const codeRecord = await c.env.DB.prepare(
-    'SELECT * FROM oauth_codes WHERE code = ? AND expires_at > datetime("now")'
-  )
-    .bind(code)
-    .first();
-
-  if (!codeRecord) {
-    throw Errors.validation('Invalid or expired code');
-  }
-
-  // Get user data
-  const user = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?')
-    .bind(codeRecord.user_id)
-    .first();
-
-  if (!user) {
-    throw Errors.notFound('User');
-  }
-
-  const userData = {
-    id: user.id as number,
-    social_id: user.social_id as string,
-    social_provider: user.social_provider as SocialProvider,
-    name: user.name as string,
-    email: user.email as string,
-    avatar_url: user.avatar_url as string | undefined,
-    is_admin: (user.is_admin as unknown as number) === 1,
-    created_at: user.created_at as number,
-    updated_at: user.updated_at as number,
-  };
-
-  // Delete code (one-time use)
-  await c.env.DB.prepare('DELETE FROM oauth_codes WHERE code = ?').bind(code).run();
-
-  return c.json({
-    access_token: codeRecord.access_token,
-    refresh_token: codeRecord.refresh_token,
-    user: userData,
-  });
+  const record = await c.env.DB.prepare(`DELETE FROM login_codes
+    WHERE code_hash=? AND client_challenge=? AND expires_at>unixepoch() RETURNING user_id`)
+    .bind(await digest(code), await digest(verifier)).first<{ user_id: number }>();
+  if (!record) throw Errors.validation('授權已過期或已使用，請重新登入');
+  const user = await readUser(c.env.DB, record.user_id);
+  // Browsers only need a short session. API clients must explicitly request rotation.
+  const tokens = await issueLogin(c.env, user, include_refresh === true);
+  return c.json({ access_token: tokens.access, refresh_token: tokens.refresh, user });
 });
 
-router.get('/auth/me', authMiddleware, async (c) => {
-  const user = c.get('user' as never);
-
-  if (!user) {
-    throw Errors.unauthorized();
-  }
-
-  return c.json({ user });
+router.post('/auth/refresh', async c => {
+  const { refresh_token } = await readJsonBody(c.req);
+  if (typeof refresh_token !== 'string' || !refresh_token) throw Errors.invalidToken();
+  return c.json({ tokens: await rotateLogin(c.env, refresh_token) });
 });
 
-router.get('/profile', authMiddleware, async (c) => {
-  const user = c.get('user' as never);
-
-  if (!user) {
-    throw Errors.unauthorized();
-  }
-
-  return c.json({ data: user });
-});
-
-router.get('/logout', async (c) => {
+router.post('/auth/logout', authMiddleware, async c => {
+  const user = c.get('user' as never) as User;
+  await c.env.DB.prepare('DELETE FROM auth_sessions WHERE id=? AND user_id=?')
+    .bind(c.get('sid' as never), user.id).run();
   return c.json({ message: 'Logged out successfully' });
 });
 
-router.post('/auth/mock', async (c) => {
-  if (c.env.ENVIRONMENT === 'production') {
-    throw Errors.forbidden('Mock login is not available in production');
-  }
+router.post('/auth/logout-all', authMiddleware, async c => {
+  const { id } = c.get('user' as never) as User;
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM login_codes WHERE user_id=?').bind(id),
+    c.env.DB.prepare('DELETE FROM auth_sessions WHERE user_id=?').bind(id),
+    c.env.DB.prepare(`INSERT INTO security_events(kind,action,actor,status)
+      SELECT 'admin_action','登出所有裝置',id,200 FROM users WHERE id=? AND is_admin=1`).bind(id),
+  ]);
+  return c.json({ success: true });
+});
 
+router.post('/auth/mock', async c => {
+  if (c.env.ENVIRONMENT !== 'development') throw Errors.forbidden('Mock login is not available in production');
   const body = await readJsonBody(c.req);
-  const mockId = body.id || 'mock_user_123';
-  const mockName = body.name || 'Mock User';
-  const mockEmail = body.email || 'mock@example.com';
-
-  let user = await c.env.DB.prepare(
-    'SELECT * FROM users WHERE social_id = ? AND social_provider = ?'
-  )
-    .bind(mockId, 'facebook')
-    .first();
-
-  if (!user) {
-    const result = await c.env.DB.prepare(
-      `INSERT INTO users (social_id, social_provider, name, email, avatar_url, is_admin)
-         VALUES (?, ?, ?, ?, ?, 0)`
-    )
-      .bind(mockId, 'facebook', mockName, mockEmail, null)
-      .run();
-
-    user = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?')
-      .bind(result.meta.last_row_id)
-      .first();
-  }
-
-  if (!user) {
-    throw new Error('Failed to create mock user');
-  }
-
-  const jwtManager = new JWTManager(c.env.JWT_SECRET);
-
-  const userData = {
-    id: user.id as number,
-    social_id: user.social_id as string,
-    social_provider: user.social_provider as SocialProvider,
-    name: user.name as string,
-    email: user.email as string,
-    avatar_url: user.avatar_url as string | undefined,
-    is_admin: (user.is_admin as unknown as number) === 1,
-    created_at: user.created_at as number,
-    updated_at: user.updated_at as number,
-  };
-
-  const tokens = await jwtManager.generateTokens(userData);
-
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-
-  await c.env.DB.prepare(
-    `INSERT INTO refresh_tokens (user_id, token, expires_at, created_at)
-      VALUES (?, ?, ?, datetime('now'))`
-  )
-    .bind(user.id, tokens.refresh, expiresAt)
-    .run();
-
-  const sessionManager = new SessionManager(c.env.DB);
-  await sessionManager.createSession(user.id as number, { ...userData });
-
-  return c.json({
-    user: userData,
-    tokens: {
-      access: tokens.access,
-      refresh: tokens.refresh,
-    },
+  const user = await findOrCreate(c.env.DB, 'facebook', {
+    id: body.id || 'mock_user_123', name: body.name || 'Mock User', email: body.email || 'mock@example.com',
   });
+  return c.json({ user, tokens: await issueLogin(c.env, user, body.include_refresh === true) });
 });
 
 export default router;

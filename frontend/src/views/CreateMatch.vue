@@ -9,6 +9,10 @@
       <div class="mb-6">
         <h1 class="mb-2 text-2xl font-black sm:text-3xl">發起揪團</h1>
         <p class="text-sm text-gray-600 sm:text-base">選好活動，再約定見面的時間和地點。</p>
+        <p class="mt-2 text-sm font-bold text-accent-mint">見面後雙方確認，主揪每團得 {{ hostBeans }} 顆咖啡豆，首次主揪另加 {{ rewards.firstHost.beans }} 顆。</p>
+        <p v-if="treePartner" class="mt-2 text-sm font-semibold text-accent-mint">
+          這是公開揪團。建立後會回到雙人咖啡樹，確認後才會送出好友邀約。
+        </p>
       </div>
 
       <!-- 創建表單 -->
@@ -171,6 +175,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
+import { hostBeans, rewards } from '../../../shared/farmCollection';
 import { useRouter, useRoute } from 'vue-router';
 import { format } from 'date-fns';
 import { formatMeetingRegion, type MeetingStore } from '@/lib/matches';
@@ -187,6 +192,8 @@ import { isActivityBrand, activityBrandLabels, isMeetingStoreBrand } from '../..
 
 const router = useRouter();
 const route = useRoute();
+const treePartner = computed(() => typeof route.query.tree_partner === 'string' && /^[1-9]\d*$/.test(route.query.tree_partner)
+  ? route.query.tree_partner : undefined);
 const toast = useToast();
 
 const activities = ref<Activity[]>([]);
@@ -333,7 +340,10 @@ const createMatch = async () => {
 
     toast.success('已發起揪團！');
 
-    await router.push('/matches/' + response.data.data.id);
+    const id = response.data.data.id;
+    await router.push(treePartner.value
+      ? { path: '/', query: { farm: 'trees', friend: treePartner.value, share: id } }
+      : '/matches/' + id);
   } catch (error) {
     console.error('發起揪團失敗:', error);
     errorMessage.value = error instanceof Error ? error.message : '發起揪團失敗，請重試';

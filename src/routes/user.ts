@@ -1,6 +1,9 @@
 import { Hono } from 'hono';
+import { page } from '../lib/page';
 import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth';
 import { Errors } from '../lib/errors';
+import { creditFields, creditOf } from '../lib/confirmation';
+import type { Completion } from '../../shared/hostCredit';
 import { BUY_ONE_GET_ONE_SQL, MATCH_IS_FULL_SQL } from '../lib/matchCapacity';
 import { getDisputePartners, getReviewPartners, reviewPartnersSql } from '../lib/matchReviews';
 import { nextDay, taipeiDayStart } from '../lib/dates';
@@ -13,6 +16,21 @@ const router = new Hono<{ Bindings: Env }>();
 // 硬上限：防止請求過多資料
 const MAX_MATCHES_PER_PAGE = 100;
 const MAX_MEETING_STORES = 10;
+
+const completionFields = `m.host_confirmed_at, m.completion_invalid, mp.confirmed_at,
+  (SELECT count(*) FROM match_participants p WHERE p.match_id=m.id AND p.status='approved'
+    AND p.user_id<>m.organizer_id) AS approved_count,
+  (SELECT count(*) FROM match_participants p WHERE p.match_id=m.id AND p.status='approved'
+    AND p.confirmed_at IS NOT NULL AND p.user_id<>m.organizer_id) AS confirmed_count`;
+
+function completionOf(row: Record<string, unknown>, viewer?: number): Completion | undefined {
+  if (!canSeeMeetingDetails(viewer, row)) return;
+  return {
+    host: !!row.host_confirmed_at, guest: !!row.confirmed_at, approved: Number(row.approved_count),
+    confirmed: Number(row.confirmed_count), invalid: !!row.completion_invalid,
+    legacy: row.status === 'completed' && !row.host_confirmed_at,
+  };
+}
 
 function canSeeMeetingDetails(
   viewerId: number | undefined,
@@ -75,15 +93,12 @@ router.get('/user/meeting-stores', authMiddleware, async (c) => {
 // 取得咖啡促銷活動列表（公開）
 router.get('/promotions', async (c) => {
   c.header('Cache-Control', 'no-store');
-  const result = await c.env.DB.prepare(
+  return c.json(await page(c,
     `SELECT a.*, l.name as location_name, l.address as location_address, l.latitude as location_latitude, l.longitude as location_longitude
      FROM activities a
      LEFT JOIN locations l ON a.location_id = l.id
      WHERE a.store_brand IS NOT NULL AND a.unpublished_by_admin = 0 AND ${activePromotionSql()}
-     ORDER BY a.promotion_synced_at DESC, a.id DESC`
-  ).all();
-
-  return c.json({ data: result.results || [] });
+    `, [], 'promotion_synced_at'));
 });
 
 router.get('/matches', optionalAuthMiddleware, async (c) => {
@@ -95,7 +110,7 @@ router.get('/matches', optionalAuthMiddleware, async (c) => {
     throw Errors.validation('limit 必須是 1 到 100 的整數');
   }
 
-  const filters = [`m.status = 'open' AND m.match_time > ${CURRENT_UTC}`, PUBLIC_FEED_SQL];
+  const filters = [`m.status = 'open' AND m.completion_invalid=0 AND m.match_time > ${CURRENT_UTC}`, PUBLIC_FEED_SQL];
   const params: (string | number | null)[] = [user?.id ?? null];
 
   if (query.exclude_unpublished_activity === 'true') filters.push('a.unpublished_by_admin = 0');
@@ -160,6 +175,7 @@ router.get('/matches', optionalAuthMiddleware, async (c) => {
        m.organizer_id,
        m.match_time,
        m.status,
+       ${creditFields},
        ${MATCH_IS_FULL_SQL} AS is_full,
        m.meeting_city,
        m.meeting_district,
@@ -185,6 +201,7 @@ router.get('/matches', optionalAuthMiddleware, async (c) => {
       LEFT JOIN activities a ON m.activity_id = a.id
       LEFT JOIN locations l ON a.location_id = l.id
       LEFT JOIN users u ON m.organizer_id = u.id
+      LEFT JOIN host_credit hc ON hc.host_id=m.organizer_id
       WHERE ${filters.join(' AND ')}
       ORDER BY m.match_time, m.id
       LIMIT ?`
@@ -193,6 +210,7 @@ router.get('/matches', optionalAuthMiddleware, async (c) => {
     .all();
 
   const flattenedMatches = result.results.slice(0, limit).map((match: any) => ({
+    host_credit: creditOf(match),
     participation_status: match.participation_status,
     id: match.id,
     activity_id: match.activity_id,
@@ -241,15 +259,25 @@ router.get('/user/matches', authMiddleware, async (c) => {
   }
   const status = c.req.query('status') || 'completed';
   const includeHosted = status === 'all';
+  const view = c.req.query('view');
+  if (view !== undefined && (!includeHosted || !['active','history','profile'].includes(view))) {
+    throw Errors.validation('無效的揪團分類');
+  }
+  // A late guest confirmation is still actionable after the first pair completes.
+  const active = `(m.status='open' OR (m.status='completed' AND m.completion_invalid=0
+    AND m.host_confirmed_at IS NOT NULL AND mp.status IS 'approved' AND mp.confirmed_at IS NULL))`;
+  const scope = view === 'active' ? ' AND ' + active : view === 'history' ? ' AND NOT ' + active : '';
   c.header('Cache-Control', 'private, no-store');
 
-  const result = await c.env.DB.prepare(
+  const result = await page(c,
     `SELECT
        m.id as id,
        m.activity_id,
        m.organizer_id,
        m.match_time,
        m.status,
+       ${completionFields},
+       ${creditFields},
        m.meeting_city,
        m.meeting_district,
        a.id as activity_db_id,
@@ -281,15 +309,15 @@ router.get('/user/matches', authMiddleware, async (c) => {
       LEFT JOIN activities a ON m.activity_id = a.id
       LEFT JOIN locations l ON a.location_id = l.id
       LEFT JOIN users u ON m.organizer_id = u.id
+      LEFT JOIN host_credit hc ON hc.host_id=m.organizer_id
       WHERE (mp.user_id IS NOT NULL OR (?2 = 1 AND m.organizer_id = ?1))
-        AND (?2 = 1 OR m.status = ?3)
-      ORDER BY m.match_time DESC`
-  )
-    .bind(user.id, Number(includeHosted), status)
-    .all();
+        AND (?2 = 1 OR m.status = ?3) ${scope}
+      `, [user.id, Number(includeHosted), status], 'match_time');
 
   // Flatten result to include nested activity object
-  const flattenedMatches = (result.results || []).map((match: any) => ({
+  const flattenedMatches = result.data.map((match: any) => ({
+    host_credit: creditOf(match),
+    completion: completionOf(match, user.id),
     participation_status: match.participation_status,
     pending_review_count: match.pending_review_count,
     id: match.id,
@@ -325,12 +353,22 @@ router.get('/user/matches', authMiddleware, async (c) => {
       : undefined,
   }));
 
-  return c.json({ data: flattenedMatches });
+  const summary = (view === 'profile' || view === 'active') && !c.req.query('cursor')
+    ? await c.env.DB.prepare(`SELECT
+        count(*) FILTER (WHERE m.organizer_id=?1) AS hosted,
+        count(*) FILTER (WHERE m.organizer_id<>?1 AND mp.status='approved') AS joined,
+        count(*) FILTER (WHERE m.status='completed' AND (m.organizer_id=?1 OR mp.status='approved')) AS completed,
+        count(*) FILTER (WHERE NOT ${active}) AS history
+      FROM matches m LEFT JOIN match_participants mp ON mp.match_id=m.id AND mp.user_id=?1
+      WHERE m.organizer_id=?1 OR mp.user_id IS NOT NULL`).bind(user.id).first()
+    : undefined;
+  return c.json({ ...result, data: flattenedMatches, summary });
 });
 
 router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
   const id = c.req.param('id');
   const user = c.get('user' as never) as { id: number } | undefined;
+  if (!id) throw Errors.validation('無效的揪團 ID');
   c.header('Cache-Control', 'private, no-store');
   const result = await c.env.DB.prepare(
     `SELECT
@@ -339,6 +377,8 @@ router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
        m.organizer_id,
        m.match_time,
        m.status,
+       ${completionFields},
+       ${creditFields},
        ${BUY_ONE_GET_ONE_SQL} AS is_buy_one_get_one,
        ${MATCH_IS_FULL_SQL} AS is_full,
        a.id as activity_db_id,
@@ -367,6 +407,7 @@ router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
      LEFT JOIN activities a ON m.activity_id = a.id
      LEFT JOIN locations l ON a.location_id = l.id
      LEFT JOIN users u ON m.organizer_id = u.id
+     LEFT JOIN host_credit hc ON hc.host_id=m.organizer_id
      WHERE m.id = ?`
   )
     .bind(user?.id ?? null, id)
@@ -382,15 +423,15 @@ router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
     ? await getReviewPartners(c.env.DB, id, user.id)
     : [];
   const disputePartners = user && canSeeMeeting
-    ? (result.status === 'completed'
-      ? reviewPartners.map(({ id, name }) => ({ id, name }))
-      : await getDisputePartners(c.env.DB, id, user.id))
+    ? await getDisputePartners(c.env.DB, id, user.id)
     : [];
   const legacyAddress = result.meeting_address ?? result.location_address;
   const fallbackRegion = !result.meeting_city && typeof legacyAddress === 'string'
     ? locationRegion(legacyAddress)
     : null;
   const flattenedMatch = {
+    host_credit: creditOf(result as any),
+    completion: completionOf(result, user?.id),
     participation_status: result.participation_status,
     review_partners: reviewPartners,
     dispute_partners: disputePartners,
@@ -455,13 +496,13 @@ router.get('/matches/:id/participants', optionalAuthMiddleware, async (c) => {
   }
 
   const result = await c.env.DB.prepare(
-    `SELECT mp.id, mp.user_id, mp.status, mp.joined_at, u.name, u.avatar_url
+    `SELECT mp.id, mp.user_id, mp.status, mp.joined_at, mp.confirmed_at, u.name, u.avatar_url
      FROM match_participants mp JOIN users u ON mp.user_id = u.id
      WHERE mp.match_id = ? ORDER BY mp.id DESC`
-  ).bind(matchId).all<{ id: number; user_id: number; status: string; joined_at: string; name: string; avatar_url: string | null }>();
+  ).bind(matchId).all<{ id: number; user_id: number; status: string; joined_at: string; confirmed_at: number | null; name: string; avatar_url: string | null }>();
 
-  const participants = result.results.map(({ id, user_id, status, joined_at, name, avatar_url }) => ({
-    id, match_id: matchId, user_id, status, joined_at,
+  const participants = result.results.map(({ id, user_id, status, joined_at, name, avatar_url, confirmed_at }) => ({
+    id, match_id: matchId, user_id, status, joined_at, confirmed: !!confirmed_at,
     user: { id: user_id, name, avatar_url },
   }));
   return c.json({ data: participants, is_organizer: true });
@@ -470,13 +511,8 @@ router.get('/matches/:id/participants', optionalAuthMiddleware, async (c) => {
 router.get('/matches/:id/reviews', async (c) => {
   c.header('Cache-Control', 'no-store');
   const id = c.req.param('id');
-  const result = await c.env.DB.prepare(
-    'SELECT * FROM reviews WHERE match_id = ? AND hidden = 0 ORDER BY created_at DESC'
-  )
-    .bind(id)
-    .all();
-
-  return c.json({ data: result.results || [] });
+  return c.json(await page(c, 'SELECT * FROM reviews WHERE match_id = ? AND hidden = 0',
+    [id ?? null], 'created_at'));
 });
 
 router.get('/matches/:id/participation-status', optionalAuthMiddleware, async (c) => {

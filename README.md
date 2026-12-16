@@ -2,6 +2,74 @@
 
 買一送一配對網站的 Cloudflare Workers 後端 API。
 
+## 咖啡莊園
+
+登入後首次進入首頁會建立個人莊園，附 5 顆待收成的咖啡豆。每小時產量從 5 顆起，最多存放 24 小時的產量。收成後才會存入餘額，升級時保留先前產量和未滿一顆的進度。每日簽到、首次收成、從任務前往優惠區各可獲得 10、15、10 顆，台灣時間午夜重置。等級、產量、升級費用與任務獎勵位於 `shared/coffeeFarm.ts`。
+
+既有資料庫請先確認已套用前 13 個遷移，再於更新 Worker 前依序套用尚未執行的遷移。0015 會回填既有完成揪團及雙向互評。0019 和 0022 會更新獎勵觸發器，請在暫停揪團及莊園寫入期間套用，接著更新 Worker 和前端。已完成的遷移請勿重複執行。本機指令如下。
+
+```bash
+npx wrangler d1 execute DB --local --file=./migrations/0014_coffee_farms.sql
+npx wrangler d1 execute DB --local --file=./migrations/0015_farm_rewards.sql
+npx wrangler d1 execute DB --local --file=./migrations/0016_friend_trees.sql
+npx wrangler d1 execute DB --local --file=./migrations/0017_farm_events.sql
+npx wrangler d1 execute DB --local --file=./migrations/0018_farm_decor.sql
+npx wrangler d1 execute DB --local --file=./migrations/0019_verified_matches.sql
+npx wrangler d1 execute DB --local --file=./migrations/0020_auth_security.sql
+npx wrangler d1 execute DB --local --file=./migrations/0021_security_notifications.sql
+npx wrangler d1 execute DB --local --file=./migrations/0022_farm_limits.sql
+```
+
+`GET /farm` 取得登入帳號的莊園。操作時向 `/farm/harvest`、`/farm/upgrade`、`/farm/checkin` 或 `/farm/offers` 發送 POST 請求，在 JSON 的 `version` 欄位帶入上次回傳的 `data.version`。後端依伺服器時間結算，無需額外排程。遇到 HTTP 409 時應重新讀取莊園，不自動重送操作。
+
+### 莊園手記
+
+在首頁莊園下方開啟「揪團獎勵」、「成就稱號」或「咖啡圖鑑」。完成團的互評區也有獎勵入口。領獎和更換稱號都使用登入帳號的 `version`。
+
+- `GET /farm` 的 `data.collection` 包含各類累計與待領次數、可領豆數、成就進度、目前稱號及品牌印章。
+- `POST /farm/rewards` 一次領取尚未入帳的咖啡豆及主揪限定裝飾。有效開團每團主揪 500 顆（原 150 加 350），確認的參加者每人 150 顆（原 100 加 50）。首次成功主揪加 30 顆。不同主揪與參加者首次配對各得 50 顆，交換角色不重複發放。雙方互評各加 20 顆，每人每團最多一次，不限星等。
+- `POST /farm/title` 傳入 `version` 與 `title`。選擇已解鎖的成就 ID 即可在自己的莊園展示稱號，傳入 `null` 取下。
+- 所有合格團計入揪團獎勵，咖啡圖鑑只採計開團快照中的指定品牌，無快照時用原活動品牌。每團蓋一枚章，同品牌滿五枚獲得金冠杯。晨間以台灣時間 05:00 至 11:59 的見面時間計算。
+
+### 有效開團與主揪信用
+
+1. 等到約定時間後，主揪和核准夥伴可從首頁莊園、「我的揪團」或詳情頁各自確認見面。由伺服器檢查登入身分和時間。雙方自行確認，系統不收集定位。發起、報名、單方確認或取消均無獎勵。
+2. `POST /matches/:id/confirm` 只代表登入者本人。原有 `PUT /matches/:id/status` 的 `completed` 僅供主揪送出自己的確認。主揪確認後名單鎖定。主揪和至少一位核准夥伴都確認後，狀態才從 `open` 變成 `completed`。多人團的其他核准成員可補確認，各自完成後才開放互評、領獎與種樹。主揪每團只計一次。已有確認紀錄的團不能刪除。
+3. 揪團列表、詳情、首頁及莊園手記會顯示有效開團次數、不同夥伴數、已確認夥伴給主揪的公開評分和評分數。舊團保留原獎勵及互評資格，沒有雙方確認紀錄的團不加碼、不計信用。個人確認狀態只提供給主揪和核准成員，個別出席名單限主揪查看。
+4. 有效開團 1、5、10、20、50、100 次，分別取得新手主揪、銅牌主揪、銀牌主揪、金牌主揪、咖啡達人、傳奇主揪。原本 30 團的成就改名為「揪團常勝軍」，保留進度。有效開團 3、10、20、50 次，依序可領皇冠橘貓、焦糖金瓦、星光風車、金盞花車。於 `/?farm=rewards` 按「全部領取」後即可擺放，商店無法購買。
+5. 0022 起，台灣時間以雙方最後確認的日期計算，同一對夥伴不分角色每天獎勵一次，每人主揪和參加合計每天最多三團。超額仍可正常開團及確認見面。獎勵名額在確認時決定，改天領取不會重置名額。符合獎勵的團才計入莊園任務、圖鑑及限定裝飾進度。
+6. 十分鐘內完成第三團起，系統將該團送至管理後台的爭議與檢舉案件。爭議期間保留信用，暫緩發放該團獎勵。無其他未結爭議且查證有效後可再領取。非當事管理員查證整團無效後，信用會重算，已發的揪團獎勵及因此不再達標的每週揪團獎勵會沖銷。已領裝飾保留，咖啡豆不足時以後續收入抵扣。
+7. 莊園手記的「揪團獎勵」可查個人收支明細。舊版只有累計已領次數，因此 0022 依各類既有團號順序對應舊獎勵，帳本由遷移當時餘額起算。新入帳的獎勵保留來源團號，避免重複領取及扣除其他團的收入。
+
+後端使用同一筆版本檢查寫入已領次數、裝飾與餘額。規則位於 `shared/farmCollection.ts`、`shared/hostCredit.ts` 和 `shared/farmDecor.ts`。執行 `node scripts/run-e2e.js host.spec.ts` 可在隔離測試資料庫驗證雙方確認、領獎、擺放及列表信用。
+
+### 雙人咖啡樹
+
+首頁「莊園手記」和已完成揪團的互評區都有入口。沿用第二階段的 `farm_encounters`，主揪與核准的參加者在見面時間過後才可互邀。每對夥伴最多一棵樹，需由收件人接受才會成為好友。邀請、問候和揪團邀約顯示於莊園，只有雙方可以查看。婉拒或解除後僅主動退出者可重新邀請。解除會清除雙人樹、未收成的豆子及互動資料，保留已入帳的豆子和原有揪團紀錄。
+
+- 每人每天可為每棵樹澆水一次，增加 10 點。同一天兩人都澆水再加 10 點。每天可送一次預設問候，僅保留各自最近一則。每日限制依台灣時間午夜重置。
+- 見面時間在種樹之後的共同完成揪團，每次加 50 點。每 100 點升一級，雙方各可收成 50 顆咖啡豆，沒有期限或衰退。收成會一次領完自己的成熟豆子，透過 D1 觸發器同步更新個人餘額及莊園版本。
+- 「再約一杯」可分享自己的公開揪團，或建立新團後回到咖啡樹確認送出。每棵樹每日最多送出一次，好友仍須自行報名。撤回邀約不會取消公開揪團。
+
+`GET /farm/trees` 回傳登入者可互動的夥伴和可分享的公開揪團。`POST /farm/trees/:partner/:action` 需帶入該夥伴目前的 `generation`，初次邀請為 `null`。每次重新邀請都會更新識別碼。操作名稱、問候和成長規則見 `shared/friendTrees.ts`。可用 `node scripts/run-e2e.js trees.spec.ts` 在隔離資料庫測試雙帳號操作。
+
+### 莊園排行榜與限時活動
+
+首頁「莊園手記」新增兩個入口，也可直接使用 `/?farm=board` 和 `/?farm=event`。週榜與活動在台灣時間每週一 00:00 同步換週，以伺服器時間計算，不需要排程。舊版沒有個人收成或任務歷史，這兩項從更新後開始累計。莊園等級、餘額、待收成產量與好友關係保留。
+
+- `GET /farm/leaderboard?metric=crop&scope=all` 顯示前 20 位和自己的名次，同分並列，同分者按帳號建立順序排列。`crop` 只計本週個人收成，至少收成一顆才會上榜。所有獎勵、雙人樹和升級消費均不影響收成榜。`level` 比較目前等級，跨週保留。全站榜 `all` 使用莊園化名，好友榜 `friends` 只列出自己與目前共同種樹的好友，顯示帳號名稱。
+- `GET /farm` 的 `data.event` 包含本期起訖時間、下週預告、挑戰目標、進度、領取狀態與可領豆數。咖啡豐收祭、晨光集點週、好友咖啡節每週輪替，目標和獎勵定義在 `shared/farmEvents.ts`。揪團按本週已過的見面時間統計，沿用揪團獎勵資格，主揪每團只計一次。
+- `POST /farm/event` 帶入 `version` 與 `startsAt`（來自 `data.event.startsAt`），一次領取本期已達標且未領的獎勵。收成、每日任務、揪團分別獎勵 30、40、80 顆，每週最多 150 顆。換週後未領獎勵失效，舊請求會收到 HTTP 409。可用 `node scripts/run-e2e.js festival.spec.ts` 在隔離資料庫測試。
+
+### 咖啡豆商店與莊園裝飾
+
+登入後從首頁的「咖啡豆商店」預覽商品，或從「莊園裝飾」管理收藏。直接連結為 `/?farm=shop` 與 `/?farm=decor`。商品定義在 `shared/farmDecor.ts`。小徑、屋頂、庭院、籬笆各能擺一件。每件裝飾永久持有，替換與取下均免費。裝飾只影響個人莊園外觀，不改變生產速度、任務、週榜或好友關係。
+
+- `GET /farm` 的 `data.decor.owned` 是持有的商品 ID，`data.decor.placed` 記錄各位置目前擺放的商品。舊莊園的初始收藏為空，餘額及外觀保留。
+- `POST /farm/buy` 傳入 `version`、`item` 和預覽時的 `price`。後端核對目錄價格、持有狀態及餘額，成功時依目錄扣款並自動擺放。同位置的原裝飾仍在收藏中。
+- `POST /farm/place` 或 `POST /farm/remove` 傳入 `version` 與 `item`。位置由商品決定，只能操作自己的收藏，取下時必須與該位置目前的商品相符。
+- 購買及擺放與莊園其他操作共用版本檢查。遇到 HTTP 409 時重新載入並確認，避免重複扣款。可用 `node scripts/run-e2e.js shop.spec.ts` 驗證購物、替換及重新登入。
+
 ## 咖啡優惠同步
 
 首頁與開團頁顯示購買通路、會員條件，並分開標示購買期限與票券兌換期限。來源包含官方公開活動、人工核對的限期活動、CP 值與 LINE 禮物。Free2Free 同步和前端選單都排除 Health GO 健康幣優惠。只有能查到供貨狀態的商品可以自動偵測缺貨。
@@ -44,6 +112,8 @@ INSTAGRAM_SECRET=your_local_instagram_app_secret
 ```
 
 ### 3. 初始化資料庫
+
+全新資料庫須依檔名順序執行 `migrations/` 下所有 SQL 檔案，包含莊園資料表。以下以最初兩個檔案示範，已執行過的遷移請勿重複套用。
 
 ```bash
 # 執行資料庫 migration，建立資料表
@@ -93,7 +163,7 @@ npm run test:coverage
 
 ### 前置要求
 
-- Node.js 18+
+- Node.js 22.19+（建議使用 Node.js 24 LTS）
 - npm 或 yarn
 - Wrangler CLI
 
@@ -297,28 +367,18 @@ wrangler pages deploy dist --project-name=free2free --branch=master
 - [ ] CORS_ORIGINS 已更新為生產域名
 - [ ] 檢查 wrangler.toml 中的生產環境設定
 
-**重要提醒**：OAuth 登入需要執行三個 migration 檔案：
+新資料庫需依序套用全部遷移。已完成 0020 的環境更新前，先確認資料庫備份及版本，在無莊園、爭議及揪團寫入的時段依序套用 0021、0022，再發布 Worker 和前端。確認舊版 Worker 不再接收寫入後恢復服務，避免舊版領獎流程略過新帳本。
 
 ```bash
-# 1. 初始化資料庫（首次部署）
-wrangler d1 execute DB --env production --remote --file=./migrations/0001_initial.sql
-
-# 2. OAuth code 表（短期認證碼機制）
-wrangler d1 execute DB --env production --remote --file=./migrations/0002_add_oauth_codes.sql
-
-# 3. OAuth states 表（CSRF 防護）
-wrangler d1 execute DB --env production --remote --file=./migrations/0003_add_oauth_states.sql
+wrangler d1 execute DB --env production --remote --file=./migrations/0021_security_notifications.sql
+wrangler d1 execute DB --env production --remote --file=./migrations/0022_farm_limits.sql
 ```
 
-**重要提醒**：OAuth 登入需要執行兩個 migration 檔案：
+### 站內安全通知及資料分頁
 
-```bash
-# 1. 初始化資料庫（首次部署）
-wrangler d1 execute DB --env production --remote --file=./migrations/0001_initial.sql
-
-# 2. OAuth code 表（短期認證碼機制）
-wrangler d1 execute DB --env production --remote --file=./migrations/0002_add_oauth_codes.sql
-```
+- 管理員可在「站內通知」查看登入、敏感寫入、權限拒絕、授權失敗、超限和異常揪團。管理員每分鐘執行至少 10 次管理寫入會另發告警。導覽列每分鐘檢查未讀狀態。每位管理員分別記錄讀取進度，排程清除超過 30 天的事件。重複失敗會抽樣合併，通知數量不代表完整請求次數。
+- 「個人資料」的「登出所有裝置」呼叫 `POST /auth/logout-all`，撤銷目前帳號所有工作階段、更新憑證及尚未兌換的登入碼。一般登出仍只撤銷目前工作階段。
+- 評價、活動、優惠、地點、我的揪團及收支明細支援 `limit` 1 至 100，預設 100。有下一頁時回傳 `next_cursor`。延續查詢時保持其他條件，將游標以 `cursor` 傳入。`/user/matches?status=all` 可加 `view=profile` 取得統計、`view=active` 取得進行中與待補確認的團，或 `view=history` 取得其餘歷史團。
 
 ## 資料庫
 
@@ -387,30 +447,10 @@ npm run db:reset:remote
 - `match_participants` - 參與者資料
 - `reviews` - 評分資料
 - `review_likes` - 評分點讚資料
-- `refresh_tokens` - 重新整理 token 資料
-- `sessions` - Session 資料
-- `oauth_codes` - OAuth 短期認證碼（用於 redirect 方式登入）
-
-**oauth_codes** 表結構：
-
-```sql
-CREATE TABLE oauth_codes (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  code TEXT NOT NULL UNIQUE,
-  user_id INTEGER NOT NULL,
-  access_token TEXT NOT NULL,
-  refresh_token TEXT NOT NULL,
-  expires_at TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  FOREIGN KEY (user_id) REFERENCES users(id)
-);
-```
-
-**特性**：
-
-- Code 僅 5 分鐘有效
-- 為一次性使用，用完即刪除
-- 避免暴露 JWT token 在 URL 中
+- `auth_sessions` 保存當前存取憑證識別碼、選用的更新憑證摘要、使用者編號和期限。
+- `login_states` 保存 OAuth 交易的服務名稱、瀏覽器及狀態摘要、原分頁的驗證資料和必要的 PKCE 資料。
+- `login_codes` 保存短期登入碼摘要、使用者編號、原分頁的驗證資料和期限。
+- 舊表 `refresh_tokens`、`sessions`、`oauth_codes`、`oauth_states` 不再用於登入授權。
 
 ### 資料庫操作
 
@@ -432,309 +472,40 @@ wrangler d1 execute DB --env production --remote --command="..."
 
 詳細說明請參考：[TEST_DATA_MANAGEMENT.md](./docs/TEST_DATA_MANAGEMENT.md)
 
+## 安全標頭與請求限制
+
+正式 Worker 的五組 `[[env.production.ratelimits]]` 設定見 `wrangler.toml.example`。部署前執行 `npx wrangler deploy --dry-run --env production` 核對綁定。各限制依 Cloudflare 節點計數，適用於抑制短時間大量操作，無法保證全球精確配額。開發環境可省略綁定。
+
+| 綁定 | 每 60 秒額度 | 計算方式 |
+| --- | ---: | --- |
+| EDGE_LIMIT | 300 | 來源 IP，排除預檢和登出 |
+| LOGIN_LIMIT | 30 | 同一 IP 的登入起始、回呼、交換、更新、登出各自計算 |
+| WRITE_LIMIT | 120 | 同一 IP 的寫入，登出另計 |
+| ACCOUNT_LIMIT | 60 | 已驗證帳號的寫入，登出另計 |
+| CREATE_LIMIT | 10 | 同一帳號的開團、管理員匯入優惠各自計算 |
+
+IP 取自 Cloudflare 提供的 `CF-Connecting-IP` 並雜湊後使用。預檢由 CORS 中介層處理。超限回傳 HTTP 429，正式環境所需的限流綁定故障時回傳 HTTP 503，兩者均附 `Retry-After: 60`。請求內容超過 64 KiB 回傳 HTTP 413。測試使用本機隔離環境，不在正式站大量發送請求。
+
+前端由 Cloudflare Pages 讀取 `frontend/public/_headers`，建置後確認 `dist/_headers` 存在。更換正式 API 網域時，同步調整 `connect-src` 和正式前端的 API 設定。Worker 回應標頭由 `src/middleware/security.ts` 設定。相依套件可在根目錄、`frontend`、`frontend/e2e` 分別執行 `npm audit --include=dev` 檢查。
+
 ## 認證
 
-### OAuth 登入流程（Redirect 方式 - 支援手機和桌面）
+### OAuth 登入與登出
 
-本專案使用 **redirect + 短期 code + API 交換** 方式實作 OAuth 登入，解決手機端 popup 被阻擋的問題，同時確保資料安全。
+前端與 API 可使用不同網域。正式環境應設定 HTTPS 的 `FRONTEND_URL`、`BACKEND_API_BASE_URL`、對應的 `CORS_ORIGINS`、簽署密鑰與 Facebook、Google、LINE 的服務設定。每個服務的回呼網址為 API 網域下的 `/auth/:provider/callback`。
 
-#### 🔒 安全特性
+1. 登入頁使用 Web Crypto 產生隨機驗證碼，只在目前分頁保存。前端以 SHA-256 摘要作為 `challenge` 前往 `GET /auth/:provider`。後端建立限時 5 分鐘的交易，設定 Secure、HttpOnly、SameSite=Lax 的主機限定 Cookie。Google 和 LINE 另使用服務端 PKCE。
+2. 服務回呼需符合登入服務、原瀏覽器 Cookie、隨機狀態和期限。資料庫以單一操作核對並取走交易。短期登入碼以網址片段交回前端，前端立即清除網址並以 `POST /auth/exchange-code` 送出 `code` 和原分頁的 `verifier`。登入碼同樣限時 5 分鐘且只能使用一次。
+3. 瀏覽器只在 sessionStorage 保存 15 分鐘的存取憑證與使用者資料，未啟用自動續期。自行另開的分頁可能需要重新登入。每個受保護請求都會核對簽章、用途、簽發者、接收者、期限、工作階段及資料庫中的最新權限。模擬登入僅在 development 可用。
+4. `POST /auth/logout` 使用目前的 Bearer 存取憑證撤銷該工作階段。登出先清除本機登入資料，並通知共享該工作階段的其他分頁。網路中斷時會提示無法確認伺服器撤銷。
+5. 需要續期的 API 用戶端可在交換時明確指定 `include_refresh: true`。更新憑證期限為 7 天。呼叫 `POST /auth/refresh` 時傳入 `refresh_token`，每次成功都會輪替整對憑證。請序列化更新請求，重用已輪替的憑證會撤銷該工作階段。
+6. 新表期限使用 Unix 秒數。既有每小時排程會同步執行新版登入資料清理。舊版授權資料不得用於恢復登入。
 
-- **CSRF 防護**: 使用隨機 UUID 作為 state 參數，存儲到數據庫，驗證後刪除（一次性使用）
-- **開放重定向防護**: 前端 callback URL 固定，不接受用戶輸入
-- **短期 Code 機制**: 避免直接在 URL 中暴露 JWT token
-- **過期清理**: 過期的 state 和 code 會被自動清理
+### 驗證
 
-#### 完整流程
-
-```
-┌──────────┐
-│  用戶    │
-└────┬─────┘
-     │ 1. 點擊登入
-     ▼
-┌──────────────────────┐
-│  前端                │
-│  /login → AuthStore  │
-│  login() 方法        │
-└────┬─────────────────┘
-     │ 2. redirect 到後端
-     ▼
-┌─────────────────────────────────┐
-│  後端                            │
-│  GET /auth/:provider            │
-│  - 生成隨機 state (UUID)        │
-│  - 存儲 state 到 oauth_states   │
-│  - 重定向到 Facebook/Instagram   │
-└────┬────────────────────────────┘
-     │ 3. redirect 到 OAuth provider (帶 state)
-     ▼
-┌─────────────────────┐
-│  Facebook/Instagram │
-│  授權頁面           │
-└────┬────────────────┘
-     │ 4. 用戶授權後 callback
-     ▼
-┌─────────────────────────────────────────┐
-│  後端                                  │
-│  GET /auth/:provider/callback           │
-│  - 驗證 state (防 CSRF)              │
-│  - 刪除 state (一次性使用)            │
-│  - 用 code 換取 access token            │
-│  - 獲取用戶資料                        │
-│  - 生成 JWT tokens                     │
-│  - 建立 session                        │
-│  - 生成短期認證碼 (5分鐘過期)         │
-│  - 重定向到前端 /auth/callback?code=...  │
-└────┬────────────────────────────────────┘
-     │ 5. redirect 到前端 (帶 code)
-     ▼
-┌─────────────────────────────────┐
-│  前端                            │
-│  /auth/callback?code=...      │
-│  - 從 URL query 讀取 code      │
-│  - 調用 /auth/exchange-code API │
-└────┬────────────────────────────┘
-     │ 6. POST exchange code
-     ▼
-┌─────────────────────────────────┐
-│  後端                            │
-│  POST /auth/exchange-code        │
-│  - 驗證 code 是否有效            │
-│  - 返回 JWT token 和 user 資料   │
-│  - 刪除已使用的 code (一次性)    │
-└────┬────────────────────────────┘
-     │ 7. 返回 tokens
-     ▼
-┌──────────────────────┐
-│  前端                │
-│  - 設置 localStorage  │
-│  - 設置 AuthStore    │
-│  - 跳轉首頁         │
-└──────────────────────┘
-```
-
-#### API 端點
-
-**1. 開始 OAuth 流程**
-
-```
-GET /auth/:provider
-```
-
-參數：
-
-- `provider`: `facebook` 或 `instagram`
-
-回應：
-
-- 重定向到 OAuth provider 授權頁面
-
-**2. OAuth Provider Callback (僅供 OAuth provider 調用)**
-
-```
-GET /auth/:provider/callback?code=...&state=...
-```
-
-參數：
-
-- `code`: OAuth provider 授權碼
-- `state`: 隨機 UUID（用於 CSRF 防護）
-
-回應：
-
-- 重定向到前端 `/auth/callback?code=<短期認證碼>`
-
-**3. 用 Code 換取 Token**
-
-```
-POST /auth/exchange-code
-Content-Type: application/json
-
-{
-  "code": "<短期認證碼>"
-}
-```
-
-回應：
-
-```json
-{
-  "access_token": "<JWT access token>",
-  "refresh_token": "<JWT refresh token>",
-  "user": {
-    "id": 1,
-    "social_id": "facebook_user_id",
-    "social_provider": "facebook",
-    "name": "使用者名稱",
-    "email": "user@example.com",
-    "avatar_url": "https://...",
-    "is_admin": false
-  }
-}
-```
-
-**4. 刷新 Token**
-
-```
-POST /auth/refresh
-{
-  "refresh_token": "<refresh_token>"
-}
-```
-
-**5. 登出**
-
-```
-POST /auth/logout
-{
-  "refresh_token": "<refresh_token>",
-  "session_id": "<session_id>"
-}
-```
-
-#### 資料表結構
-
-**oauth_states 表**（防止 CSRF）
-
-```sql
-CREATE TABLE oauth_states (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  state TEXT NOT NULL UNIQUE,        -- 隨機 UUID
-  expires_at TEXT NOT NULL,         -- 過期時間（10分鐘）
-  created_at TEXT NOT NULL
-);
-```
-
-**oauth_codes 表**（避免 token 暴露）
-
-```sql
-CREATE TABLE oauth_codes (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  code TEXT NOT NULL UNIQUE,
-  user_id INTEGER NOT NULL,
-  access_token TEXT NOT NULL,
-  refresh_token TEXT NOT NULL,
-  expires_at TEXT NOT NULL,         -- 過期時間（5分鐘）
-  created_at TEXT NOT NULL,
-  FOREIGN KEY (user_id) REFERENCES users(id)
-);
-```
-
-#### 環境變量配置
-
-```bash
-# wrangler.toml [vars] (本地開發默認值）
-[vars]
-FRONTEND_URL = "http://localhost:3000"
-
-# wrangler.toml.example (參考)
-[vars]
-FRONTEND_URL = "http://localhost:3000"
-
-[env.production.vars]
-FRONTEND_URL = "https://free2free.com"
-```
-
-#### 清理過期記錄
-
-定期清理過期的 OAuth 記錄：
-
-```bash
-# 本地開發
-npm run cleanup:oauth:local
-
-# Staging
-npm run cleanup:oauth:staging
-
-# Production
-npm run cleanup:oauth:prod
-```
-
-#### 前端實作說明
-
-**Auth Store (`frontend/src/stores/auth.ts`)**
-
-```typescript
-// 登入方法 - 使用 redirect 方式
-const login = async (provider: 'facebook' | 'instagram') => {
-  const authUrl = `${baseUrl}/auth/${provider}`;
-  window.location.href = authUrl;
-};
-
-// 恢復會話（從 localStorage）
-const restoreSession = () => {
-  const savedToken = localStorage.getItem('auth_token');
-  const savedUser = localStorage.getItem('user');
-
-  if (savedToken && savedUser) {
-    try {
-      token.value = savedToken;
-      user.value = JSON.parse(savedUser);
-      setAuthHeader();
-    } catch (error) {
-      console.error('恢復會話失敗:', error);
-      logout();
-    }
-  }
-};
-```
-
-**Callback 處理 (`frontend/src/views/AuthCallback.vue`)**
-
-```typescript
-onMounted(async () => {
-  // 從 URL query 參數讀取 code
-  const params = new URLSearchParams(window.location.search);
-  const code = params.get('code');
-
-  // 用 code 換取 token
-  const response = await apiClient.post('/auth/exchange-code', { code });
-  const { access_token, refresh_token, user } = response.data;
-
-  // 設置 session
-  authStore.setSession(user, access_token);
-  localStorage.setItem('refresh_token', refresh_token);
-
-  // 跳轉首頁
-  router.push('/');
-});
-```
-
-**Callback 處理 (`frontend/src/views/AuthCallback.vue`)**
-
-```typescript
-onMounted(() => {
-  // 檢查是否已經設置了 token（由後端 callback HTML 設置）
-  const token = localStorage.getItem('auth_token');
-  const userStr = localStorage.getItem('user');
-
-  if (token && userStr) {
-    // 恢復 session
-    authStore.restoreSession();
-    toast.success('登入成功！');
-
-    // 跳轉首頁
-    window.location.href = '/';
-  } else {
-    // 如果沒有 token，可能用戶直接訪問了這個頁面
-    toast.warning('未找到登入資訊，請重新登入');
-    window.location.href = '/login';
-  }
-});
-```
-
-**路由白名單 (`frontend/src/router/index.ts`)**
-
-為避免路由守衛干擾 callback 流程，將 `AuthCallback` 加入公開路由：
-
-```typescript
-const publicRoutes = ['Home', 'Login', 'AuthCallback'];
-if (publicRoutes.includes(to.name as string)) {
-  next();
-  return;
-}
-```
+- `test/unit/jwt.test.ts` 涵蓋用途、舊格式及到期邊界。
+- `test/integration/auth-security.test.ts` 在隔離 D1 測試三家服務的登入交易、一次性使用、撤銷、權限變更和憑證輪替。外部服務回應由測試替身提供。
+- `node scripts/run-e2e.js auth-security.spec.ts` 驗證桌機與手機瀏覽器登入資料清除、分頁同步、連線失敗及回呼處理。
 
 ## 專案結構
 
@@ -773,12 +544,12 @@ npm run e2e
 | 測試組別 | 目前項數 | 單獨執行 |
 | --- | ---: | --- |
 | [API（Vitest）](test/e2e/README.md) | 16 | `npm run test:e2e` |
-| 桌面版（Chromium） | 41 | `npm run e2e -- --project=chromium` |
-| 手機版（WebKit 模擬 iPhone 13） | 41 | `npm run e2e -- --project=mobile` |
+| 桌面版（Chromium） | 65 | `npm run e2e -- --project=chromium` |
+| 手機版（WebKit 模擬 iPhone 13） | 65 | `npm run e2e -- --project=mobile` |
 
 每組使用隨機的本機連接埠、獨立的 Wrangler 設定及 D1 資料夾。腳本依序套用 `migrations/` 中的 SQL，再將 `scripts/reset-test-data.sql` 載入新建的暫存 D1。測試結束或失敗時，腳本會關閉服務並清除該組暫存資料。既有開發資料庫與正式資料庫都不會用於這些測試。
 
-完整執行時，任一組失敗就會停止並回傳非零狀態。全部通過會顯示實際通過總數，目前為 `E2E: 98 passed`。查看[瀏覽器報告與除錯方式](frontend/e2e/QUICKSTART.md)。
+完整執行時，任一組失敗就會停止並回傳非零狀態。全部通過會顯示實際通過總數，目前為 `E2E: 146 passed`。查看[瀏覽器報告與除錯方式](frontend/e2e/QUICKSTART.md)。
 
 ## API 文檔
 

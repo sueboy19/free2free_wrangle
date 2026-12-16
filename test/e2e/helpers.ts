@@ -279,6 +279,17 @@ export async function closeMatch(
   return data.data;
 }
 
+export async function completeTogether(host: string, guest: string, matchId: number, meeting: string) {
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, Date.parse(meeting) - Date.now() + 75)));
+  const first = await closeMatch(host, matchId, 'completed');
+  if (first.status !== 'open') throw new Error('主揪單方確認不應結團');
+  const response = await fetch(`${BASE_URL}/matches/${matchId}/confirm`, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + guest },
+  });
+  if (!response.ok) throw new Error('參加者確認失敗 ' + response.status);
+  return (await response.json()).data;
+}
+
 /**
  * 創建評分
  */

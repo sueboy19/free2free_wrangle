@@ -2,28 +2,38 @@
   <div>
     <Navigation />
     <main class="page-width pb-16 pt-4 sm:pt-7">
-      <section class="hero" aria-labelledby="home-title">
+      <template v-if="authStore.isAuthenticated">
+        <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <h1 class="min-w-0 text-xl font-black sm:text-2xl lg:text-[28px]">
+            歡迎回來，<span class="text-primary-600">{{ authStore.user?.name }}</span>
+          </h1>
+          <div class="flex gap-2 text-sm sm:text-base">
+            <router-link to="/matches/create" class="btn-primary rounded-full px-4 py-2 sm:px-5">
+              <UiIcon name="plus" />發起揪團
+            </router-link>
+            <router-link to="/matches" class="btn-secondary rounded-full px-4 py-2 sm:px-5">
+              <UiIcon name="users" />瀏覽揪團
+            </router-link>
+          </div>
+        </div>
+        <CoffeeFarm :key="authStore.user?.id" />
+      </template>
+      <section v-else class="hero" aria-labelledby="home-title">
         <div class="hero-copy">
-          <h1 v-if="!authStore.isAuthenticated" id="home-title" class="headline">
+          <h1 id="home-title" class="headline">
             找個夥伴，<br />
             <span class="relative text-[#db4c10]">一起喝咖啡<svg viewBox="0 0 56 52" aria-hidden="true"
               class="absolute -right-[.82em] top-0 w-[.76em]" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="6">
               <path d="m7 22 7-16m6 26 19-14m-13 27 23-1" />
             </svg></span>
           </h1>
-          <h1 v-else id="home-title" class="welcome">
-            歡迎回來，<br /><span class="text-primary-600">{{ authStore.user?.name }}</span>
-          </h1>
           <p class="mt-4 text-sm font-medium leading-relaxed text-gray-700 sm:text-base lg:mt-5 lg:text-lg">
             超商、超市咖啡優惠，揪人一起喝更划算。
           </p>
           <div class="hero-actions">
-            <a v-if="!authStore.isAuthenticated" href="#coffee-offers" class="btn-primary">
+            <a href="#coffee-offers" class="btn-primary">
               <UiIcon name="ticket" class="-rotate-12" />看咖啡優惠
             </a>
-            <router-link v-else to="/matches/create" class="btn-primary">
-              <UiIcon name="plus" />發起揪團
-            </router-link>
             <router-link to="/matches" class="btn-secondary">
               <UiIcon name="users" />瀏覽揪團
             </router-link>
@@ -66,6 +76,7 @@
             <p class="mb-4 line-clamp-2 text-sm text-gray-600">{{ match.activity?.description }}</p>
             <div class="mt-auto space-y-2 text-sm text-gray-600">
               <p class="flex items-center gap-2"><UiIcon name="clock" />{{ formatMatchTime(match.match_time) }}</p>
+              <HostCredit :credit="match.host_credit" />
               <p class="flex items-center gap-2">
                 <UiIcon name="pin" />{{ match.activity?.location?.name || formatMeetingRegion(match.meeting_city, match.meeting_district) }}
               </p>
@@ -80,6 +91,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
+import HostCredit from '@/components/HostCredit.vue';
 import { useAuthStore } from '@/stores/auth';
 import { formatMatchTime, formatMeetingRegion, type Match } from '@/lib/matches';
 import ApiService from '@/services/api';
@@ -87,6 +99,7 @@ import Navigation from '@/components/Navigation.vue';
 import UiIcon from '@/components/UiIcon.vue';
 import MatchGuide from '@/components/MatchGuide.vue';
 import CoffeeOffers from '@/components/CoffeeOffers.vue';
+import CoffeeFarm from '@/components/CoffeeFarm.vue';
 
 const authStore = useAuthStore();
 const featuredMatches = ref<Match[]>([]);
@@ -122,10 +135,6 @@ onMounted(() => {
 
 .headline {
   @apply text-[clamp(2.35rem,10vw,3.25rem)] font-black leading-[1.17] tracking-[.015em] md:text-[clamp(2.8rem,5vw,4rem)];
-}
-
-.welcome {
-  @apply text-3xl font-black leading-tight md:w-[48%] lg:text-[2.8rem];
 }
 
 .hero-actions {
