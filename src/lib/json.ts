@@ -1,6 +1,8 @@
 import { Errors } from './errors';
 
-export async function readJsonBody(request: { json(): Promise<unknown> }): Promise<Record<string, any>> {
+export async function readJsonBody(request: {
+  json(): Promise<unknown>;
+}): Promise<Record<string, any>> {
   const body = await request.json().catch(() => {
     throw Errors.validation('Request body must be valid JSON');
   });

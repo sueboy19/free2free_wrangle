@@ -5,7 +5,8 @@ const issuer = 'free2free';
 const lifetimes = { access: 900, refresh: 604800 } as const;
 type Purpose = keyof typeof lifetimes;
 type SessionClaims = { user_id: number; sid: string; jti: string; exp: number; iat: number };
-const uuid = (s: unknown): s is string => typeof s === 'string' &&
+const uuid = (s: unknown): s is string =>
+  typeof s === 'string' &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(s);
 
 export class JWTManager {
@@ -18,14 +19,25 @@ export class JWTManager {
   private sign(user: User, purpose: Purpose, sid: string, jti: string) {
     const iat = Math.floor(Date.now() / 1000);
     return new SignJWT({
-      user_id: user.id, purpose, sid,
+      user_id: user.id,
+      purpose,
+      sid,
       ...(purpose === 'access' ? { user_name: user.name, is_admin: !!user.is_admin } : {}),
-    }).setProtectedHeader({ alg: 'HS256', typ: purpose + '+jwt' })
-      .setIssuer(issuer).setAudience('free2free-' + purpose).setJti(jti)
-      .setIssuedAt(iat).setExpirationTime(iat + lifetimes[purpose]).sign(this.key);
+    })
+      .setProtectedHeader({ alg: 'HS256', typ: purpose + '+jwt' })
+      .setIssuer(issuer)
+      .setAudience('free2free-' + purpose)
+      .setJti(jti)
+      .setIssuedAt(iat)
+      .setExpirationTime(iat + lifetimes[purpose])
+      .sign(this.key);
   }
 
-  generateAccessToken(user: User, sid: string = crypto.randomUUID(), jti: string = crypto.randomUUID()) {
+  generateAccessToken(
+    user: User,
+    sid: string = crypto.randomUUID(),
+    jti: string = crypto.randomUUID()
+  ) {
     return this.sign(user, 'access', sid, jti);
   }
 
@@ -33,23 +45,41 @@ export class JWTManager {
     return this.sign(user, 'refresh', sid, crypto.randomUUID());
   }
 
-  async generateTokens(user: User, sid: string = crypto.randomUUID(), jti: string = crypto.randomUUID()) {
+  async generateTokens(
+    user: User,
+    sid: string = crypto.randomUUID(),
+    jti: string = crypto.randomUUID()
+  ) {
     const [access, refresh] = await Promise.all([
-      this.generateAccessToken(user, sid, jti), this.generateRefreshToken(user, sid),
+      this.generateAccessToken(user, sid, jti),
+      this.generateRefreshToken(user, sid),
     ]);
     return { access, refresh };
   }
 
   private async verify(token: string, purpose: Purpose) {
     const { payload } = await jwtVerify(token, this.key, {
-      algorithms: ['HS256'], typ: purpose + '+jwt', issuer, audience: 'free2free-' + purpose,
+      algorithms: ['HS256'],
+      typ: purpose + '+jwt',
+      issuer,
+      audience: 'free2free-' + purpose,
       requiredClaims: ['exp', 'iat', 'jti', 'sid', 'user_id', 'purpose'],
       maxTokenAge: lifetimes[purpose],
     });
     const { user_id, sid, jti, exp, iat } = payload;
-    if (payload.purpose !== purpose || payload.aud !== 'free2free-' + purpose ||
-        !uuid(sid) || !uuid(jti) || typeof user_id !== 'number' || !Number.isSafeInteger(user_id) || user_id < 1 ||
-        !Number.isSafeInteger(exp) || !Number.isSafeInteger(iat) || exp! <= iat! || exp! - iat! > lifetimes[purpose]) {
+    if (
+      payload.purpose !== purpose ||
+      payload.aud !== 'free2free-' + purpose ||
+      !uuid(sid) ||
+      !uuid(jti) ||
+      typeof user_id !== 'number' ||
+      !Number.isSafeInteger(user_id) ||
+      user_id < 1 ||
+      !Number.isSafeInteger(exp) ||
+      !Number.isSafeInteger(iat) ||
+      exp! <= iat! ||
+      exp! - iat! > lifetimes[purpose]
+    ) {
       throw new Error('Invalid token claims');
     }
     return { ...payload, sid, jti, user_id, exp: exp!, iat: iat! };

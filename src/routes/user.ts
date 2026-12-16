@@ -7,7 +7,12 @@ import type { Completion } from '../../shared/hostCredit';
 import { BUY_ONE_GET_ONE_SQL, MATCH_IS_FULL_SQL } from '../lib/matchCapacity';
 import { getDisputePartners, getReviewPartners, reviewPartnersSql } from '../lib/matchReviews';
 import { nextDay, taipeiDayStart } from '../lib/dates';
-import { activePromotionSql, CURRENT_UTC, matchActivityField, PUBLIC_FEED_SQL } from '../lib/promotions';
+import {
+  activePromotionSql,
+  CURRENT_UTC,
+  matchActivityField,
+  PUBLIC_FEED_SQL,
+} from '../lib/promotions';
 import { normalizeRegionName, districtsForCity, locationRegion } from '../../shared/taiwanRegions';
 import { isMeetingStoreBrand } from '../../shared/meetingStoreBrands';
 
@@ -26,18 +31,23 @@ const completionFields = `m.host_confirmed_at, m.completion_invalid, mp.confirme
 function completionOf(row: Record<string, unknown>, viewer?: number): Completion | undefined {
   if (!canSeeMeetingDetails(viewer, row)) return;
   return {
-    host: !!row.host_confirmed_at, guest: !!row.confirmed_at, approved: Number(row.approved_count),
-    confirmed: Number(row.confirmed_count), invalid: !!row.completion_invalid,
+    host: !!row.host_confirmed_at,
+    guest: !!row.confirmed_at,
+    approved: Number(row.approved_count),
+    confirmed: Number(row.confirmed_count),
+    invalid: !!row.completion_invalid,
     legacy: row.status === 'completed' && !row.host_confirmed_at,
   };
 }
 
 function canSeeMeetingDetails(
   viewerId: number | undefined,
-  match: { organizer_id?: unknown; participation_status?: unknown },
+  match: { organizer_id?: unknown; participation_status?: unknown }
 ) {
-  return (viewerId !== undefined && viewerId === match.organizer_id) ||
-    match.participation_status === 'approved';
+  return (
+    (viewerId !== undefined && viewerId === match.organizer_id) ||
+    match.participation_status === 'approved'
+  );
 }
 
 router.get('/meeting-store-catalog', authMiddleware, async (c) => {
@@ -45,8 +55,11 @@ router.get('/meeting-store-catalog', authMiddleware, async (c) => {
   const city = normalizeRegionName(c.req.query('meeting_city'));
   const district = normalizeRegionName(c.req.query('meeting_district'));
   const keyword = normalizeRegionName(c.req.query('q')?.normalize('NFKC'));
-  if (!isMeetingStoreBrand(brand) ||
-    !districtsForCity(city).includes(district) || keyword.length > 120) {
+  if (
+    !isMeetingStoreBrand(brand) ||
+    !districtsForCity(city).includes(district) ||
+    keyword.length > 120
+  ) {
     throw Errors.validation('請選擇有效的品牌及見面地區，搜尋關鍵字最多 120 字');
   }
 
@@ -56,8 +69,10 @@ router.get('/meeting-store-catalog', authMiddleware, async (c) => {
      WHERE brand = ? AND city = ? AND district = ?
        AND instr(replace(lower(name), '台', '臺'), lower(?)) > 0
      ORDER BY name, id
-     LIMIT ?`,
-  ).bind(brand, city, district, keyword, MAX_MEETING_STORES).all<{ name: string; address: string }>();
+     LIMIT ?`
+  )
+    .bind(brand, city, district, keyword, MAX_MEETING_STORES)
+    .all<{ name: string; address: string }>();
   return c.json({ data: results });
 });
 
@@ -67,7 +82,12 @@ router.get('/user/meeting-stores', authMiddleware, async (c) => {
   const city = normalizeRegionName(c.req.query('meeting_city'));
   const district = normalizeRegionName(c.req.query('meeting_district'));
   const keyword = c.req.query('q')?.trim() ?? '';
-  if (!brand || brand.length > 100 || !districtsForCity(city).includes(district) || keyword.length > 120) {
+  if (
+    !brand ||
+    brand.length > 100 ||
+    !districtsForCity(city).includes(district) ||
+    keyword.length > 120
+  ) {
     throw Errors.validation('請選擇品牌與有效的見面地區，搜尋關鍵字最多 120 字');
   }
 
@@ -83,8 +103,9 @@ router.get('/user/meeting-stores', authMiddleware, async (c) => {
        AND (instr(lower(m.meeting_name), lower(?)) > 0 OR instr(lower(m.meeting_address), lower(?)) > 0)
      GROUP BY trim(m.meeting_name), trim(m.meeting_address)
      ORDER BY max(m.id) DESC
-     LIMIT ?`,
-  ).bind(user.id, city, district, brand, keyword, keyword, MAX_MEETING_STORES)
+     LIMIT ?`
+  )
+    .bind(user.id, city, district, brand, keyword, keyword, MAX_MEETING_STORES)
     .all<{ name: string; address: string }>();
 
   return c.json({ data: results });
@@ -93,24 +114,37 @@ router.get('/user/meeting-stores', authMiddleware, async (c) => {
 // 取得咖啡促銷活動列表（公開）
 router.get('/promotions', async (c) => {
   c.header('Cache-Control', 'no-store');
-  return c.json(await page(c,
-    `SELECT a.*, l.name as location_name, l.address as location_address, l.latitude as location_latitude, l.longitude as location_longitude
+  return c.json(
+    await page(
+      c,
+      `SELECT a.*, l.name as location_name, l.address as location_address, l.latitude as location_latitude, l.longitude as location_longitude
      FROM activities a
      LEFT JOIN locations l ON a.location_id = l.id
      WHERE a.store_brand IS NOT NULL AND a.unpublished_by_admin = 0 AND ${activePromotionSql()}
-    `, [], 'promotion_synced_at'));
+    `,
+      [],
+      'promotion_synced_at'
+    )
+  );
 });
 
 router.get('/matches', optionalAuthMiddleware, async (c) => {
   const user = c.get('user' as never) as { id: number } | undefined;
   const query = c.req.query();
   const limit = query.limit === undefined ? 50 : Number(query.limit);
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_MATCHES_PER_PAGE ||
-      (query.limit !== undefined && !/^\d+$/.test(query.limit))) {
+  if (
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > MAX_MATCHES_PER_PAGE ||
+    (query.limit !== undefined && !/^\d+$/.test(query.limit))
+  ) {
     throw Errors.validation('limit 必須是 1 到 100 的整數');
   }
 
-  const filters = [`m.status = 'open' AND m.completion_invalid=0 AND m.match_time > ${CURRENT_UTC}`, PUBLIC_FEED_SQL];
+  const filters = [
+    `m.status = 'open' AND m.completion_invalid=0 AND m.match_time > ${CURRENT_UTC}`,
+    PUBLIC_FEED_SQL,
+  ];
   const params: (string | number | null)[] = [user?.id ?? null];
 
   if (query.exclude_unpublished_activity === 'true') filters.push('a.unpublished_by_admin = 0');
@@ -136,7 +170,10 @@ router.get('/matches', optionalAuthMiddleware, async (c) => {
     const city = normalizeRegionName(query.meeting_city);
     const district = normalizeRegionName(query.meeting_district);
     const districts = districtsForCity(city);
-    if (!districts.length || (query.meeting_district !== undefined && !districts.includes(district))) {
+    if (
+      !districts.length ||
+      (query.meeting_district !== undefined && !districts.includes(district))
+    ) {
       throw Errors.validation('請選擇有效的見面縣市與行政區');
     }
     filters.push('m.meeting_city = ?');
@@ -158,8 +195,14 @@ router.get('/matches', optionalAuthMiddleware, async (c) => {
     const cursor = query.cursor.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)\.(\d+)$/);
     const id = Number(cursor?.[2]);
     const timestamp = cursor && new Date(cursor[1]);
-    if (!cursor || !timestamp || !Number.isFinite(timestamp.getTime()) ||
-        timestamp.toISOString() !== cursor[1] || !Number.isSafeInteger(id) || id < 1) {
+    if (
+      !cursor ||
+      !timestamp ||
+      !Number.isFinite(timestamp.getTime()) ||
+      timestamp.toISOString() !== cursor[1] ||
+      !Number.isSafeInteger(id) ||
+      id < 1
+    ) {
       throw Errors.validation('無效的分頁游標');
     }
     filters.push('(m.match_time, m.id) > (?, ?)');
@@ -229,13 +272,15 @@ router.get('/matches', optionalAuthMiddleware, async (c) => {
       metadata: match.metadata,
       promotion_starts_at: match.promotion_starts_at,
       promotion_ends_at: match.promotion_ends_at,
-      location: canSeeMeetingDetails(user?.id, match) ? {
-        id: match.location_db_id,
-        name: match.location_name,
-        address: match.location_address,
-        latitude: match.location_latitude,
-        longitude: match.location_longitude,
-      } : undefined,
+      location: canSeeMeetingDetails(user?.id, match)
+        ? {
+            id: match.location_db_id,
+            name: match.location_name,
+            address: match.location_address,
+            latitude: match.location_latitude,
+            longitude: match.location_longitude,
+          }
+        : undefined,
       created_by: match.created_by,
     },
     organizer: match.organizer_name
@@ -247,8 +292,8 @@ router.get('/matches', optionalAuthMiddleware, async (c) => {
   }));
 
   const lastMatch = flattenedMatches.at(-1);
-  const next_cursor = result.results.length > limit && lastMatch
-    ? `${lastMatch.match_time}.${lastMatch.id}` : null;
+  const next_cursor =
+    result.results.length > limit && lastMatch ? `${lastMatch.match_time}.${lastMatch.id}` : null;
   return c.json({ data: flattenedMatches, next_cursor });
 });
 
@@ -260,16 +305,18 @@ router.get('/user/matches', authMiddleware, async (c) => {
   const status = c.req.query('status') || 'completed';
   const includeHosted = status === 'all';
   const view = c.req.query('view');
-  if (view !== undefined && (!includeHosted || !['active','history','profile'].includes(view))) {
+  if (view !== undefined && (!includeHosted || !['active', 'history', 'profile'].includes(view))) {
     throw Errors.validation('無效的揪團分類');
   }
   // A late guest confirmation is still actionable after the first pair completes.
   const active = `(m.status='open' OR (m.status='completed' AND m.completion_invalid=0
     AND m.host_confirmed_at IS NOT NULL AND mp.status IS 'approved' AND mp.confirmed_at IS NULL))`;
-  const scope = view === 'active' ? ' AND ' + active : view === 'history' ? ' AND NOT ' + active : '';
+  const scope =
+    view === 'active' ? ' AND ' + active : view === 'history' ? ' AND NOT ' + active : '';
   c.header('Cache-Control', 'private, no-store');
 
-  const result = await page(c,
+  const result = await page(
+    c,
     `SELECT
        m.id as id,
        m.activity_id,
@@ -312,7 +359,10 @@ router.get('/user/matches', authMiddleware, async (c) => {
       LEFT JOIN host_credit hc ON hc.host_id=m.organizer_id
       WHERE (mp.user_id IS NOT NULL OR (?2 = 1 AND m.organizer_id = ?1))
         AND (?2 = 1 OR m.status = ?3) ${scope}
-      `, [user.id, Number(includeHosted), status], 'match_time');
+      `,
+    [user.id, Number(includeHosted), status],
+    'match_time'
+  );
 
   // Flatten result to include nested activity object
   const flattenedMatches = result.data.map((match: any) => ({
@@ -336,13 +386,15 @@ router.get('/user/matches', authMiddleware, async (c) => {
       metadata: match.metadata,
       promotion_starts_at: match.promotion_starts_at,
       promotion_ends_at: match.promotion_ends_at,
-      location: canSeeMeetingDetails(user.id, match) ? {
-        id: match.location_db_id,
-        name: match.location_name,
-        address: match.location_address,
-        latitude: match.location_latitude,
-        longitude: match.location_longitude,
-      } : undefined,
+      location: canSeeMeetingDetails(user.id, match)
+        ? {
+            id: match.location_db_id,
+            name: match.location_name,
+            address: match.location_address,
+            latitude: match.location_latitude,
+            longitude: match.location_longitude,
+          }
+        : undefined,
       created_by: match.created_by,
     },
     organizer: match.organizer_name
@@ -353,15 +405,20 @@ router.get('/user/matches', authMiddleware, async (c) => {
       : undefined,
   }));
 
-  const summary = (view === 'profile' || view === 'active') && !c.req.query('cursor')
-    ? await c.env.DB.prepare(`SELECT
+  const summary =
+    (view === 'profile' || view === 'active') && !c.req.query('cursor')
+      ? await c.env.DB.prepare(
+          `SELECT
         count(*) FILTER (WHERE m.organizer_id=?1) AS hosted,
         count(*) FILTER (WHERE m.organizer_id<>?1 AND mp.status='approved') AS joined,
         count(*) FILTER (WHERE m.status='completed' AND (m.organizer_id=?1 OR mp.status='approved')) AS completed,
         count(*) FILTER (WHERE NOT ${active}) AS history
       FROM matches m LEFT JOIN match_participants mp ON mp.match_id=m.id AND mp.user_id=?1
-      WHERE m.organizer_id=?1 OR mp.user_id IS NOT NULL`).bind(user.id).first()
-    : undefined;
+      WHERE m.organizer_id=?1 OR mp.user_id IS NOT NULL`
+        )
+          .bind(user.id)
+          .first()
+      : undefined;
   return c.json({ ...result, data: flattenedMatches, summary });
 });
 
@@ -419,16 +476,17 @@ router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
 
   // Flatten result to include nested activity object
   const canSeeMeeting = canSeeMeetingDetails(user?.id, result);
-  const reviewPartners = user && canSeeMeeting && result.status === 'completed'
-    ? await getReviewPartners(c.env.DB, id, user.id)
-    : [];
-  const disputePartners = user && canSeeMeeting
-    ? await getDisputePartners(c.env.DB, id, user.id)
-    : [];
+  const reviewPartners =
+    user && canSeeMeeting && result.status === 'completed'
+      ? await getReviewPartners(c.env.DB, id, user.id)
+      : [];
+  const disputePartners =
+    user && canSeeMeeting ? await getDisputePartners(c.env.DB, id, user.id) : [];
   const legacyAddress = result.meeting_address ?? result.location_address;
-  const fallbackRegion = !result.meeting_city && typeof legacyAddress === 'string'
-    ? locationRegion(legacyAddress)
-    : null;
+  const fallbackRegion =
+    !result.meeting_city && typeof legacyAddress === 'string'
+      ? locationRegion(legacyAddress)
+      : null;
   const flattenedMatch = {
     host_credit: creditOf(result as any),
     completion: completionOf(result, user?.id),
@@ -463,11 +521,13 @@ router.get('/matches/:id', optionalAuthMiddleware, async (c) => {
       promotion_starts_at: result.promotion_starts_at,
       promotion_ends_at: result.promotion_ends_at,
       target_count: result.target_count,
-      location: canSeeMeeting ? {
-        id: result.location_db_id,
-        name: result.location_name,
-        address: result.location_address,
-      } : undefined,
+      location: canSeeMeeting
+        ? {
+            id: result.location_db_id,
+            name: result.location_name,
+            address: result.location_address,
+          }
+        : undefined,
     },
   };
 
@@ -487,7 +547,8 @@ router.get('/matches/:id/participants', optionalAuthMiddleware, async (c) => {
   }
 
   const match = await c.env.DB.prepare('SELECT organizer_id FROM matches WHERE id = ?')
-    .bind(matchId).first<{ organizer_id: number }>();
+    .bind(matchId)
+    .first<{ organizer_id: number }>();
   if (!match) {
     throw Errors.notFound('Match', '揪團不存在');
   }
@@ -499,20 +560,43 @@ router.get('/matches/:id/participants', optionalAuthMiddleware, async (c) => {
     `SELECT mp.id, mp.user_id, mp.status, mp.joined_at, mp.confirmed_at, u.name, u.avatar_url
      FROM match_participants mp JOIN users u ON mp.user_id = u.id
      WHERE mp.match_id = ? ORDER BY mp.id DESC`
-  ).bind(matchId).all<{ id: number; user_id: number; status: string; joined_at: string; confirmed_at: number | null; name: string; avatar_url: string | null }>();
+  )
+    .bind(matchId)
+    .all<{
+      id: number;
+      user_id: number;
+      status: string;
+      joined_at: string;
+      confirmed_at: number | null;
+      name: string;
+      avatar_url: string | null;
+    }>();
 
-  const participants = result.results.map(({ id, user_id, status, joined_at, name, avatar_url, confirmed_at }) => ({
-    id, match_id: matchId, user_id, status, joined_at, confirmed: !!confirmed_at,
-    user: { id: user_id, name, avatar_url },
-  }));
+  const participants = result.results.map(
+    ({ id, user_id, status, joined_at, name, avatar_url, confirmed_at }) => ({
+      id,
+      match_id: matchId,
+      user_id,
+      status,
+      joined_at,
+      confirmed: !!confirmed_at,
+      user: { id: user_id, name, avatar_url },
+    })
+  );
   return c.json({ data: participants, is_organizer: true });
 });
 
 router.get('/matches/:id/reviews', async (c) => {
   c.header('Cache-Control', 'no-store');
   const id = c.req.param('id');
-  return c.json(await page(c, 'SELECT * FROM reviews WHERE match_id = ? AND hidden = 0',
-    [id ?? null], 'created_at'));
+  return c.json(
+    await page(
+      c,
+      'SELECT * FROM reviews WHERE match_id = ? AND hidden = 0',
+      [id ?? null],
+      'created_at'
+    )
+  );
 });
 
 router.get('/matches/:id/participation-status', optionalAuthMiddleware, async (c) => {

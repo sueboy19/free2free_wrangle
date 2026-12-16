@@ -9,10 +9,18 @@ import { allDecorIds, decorCatalog, hostGifts } from '../../shared/farmDecor';
 import { changeTree, readGrove } from '../lib/friendTrees';
 import { readJsonBody } from '../lib/json';
 import {
-  achievementIds, hasAchievement, rewardKinds, type AchievementId, type FarmCollection,
+  achievementIds,
+  hasAchievement,
+  rewardKinds,
+  type AchievementId,
+  type FarmCollection,
 } from '../../shared/farmCollection';
 import {
-  BEAN_UNITS, dailyRewards, farmLevels, productionAfter, type FarmState,
+  BEAN_UNITS,
+  dailyRewards,
+  farmLevels,
+  productionAfter,
+  type FarmState,
 } from '../../shared/coffeeFarm';
 
 const router = new Hono<{ Bindings: Env; Variables: { user: { id: number } } }>();
@@ -42,9 +50,12 @@ async function loadFarm(db: D1Database, userId: number) {
   if (existing) return existing;
 
   // Concurrent first visits share one starter crop.
-  await db.prepare(
-    'INSERT INTO user_farms (user_id, production_units, settled_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO NOTHING',
-  ).bind(userId, 5 * BEAN_UNITS, Date.now()).run();
+  await db
+    .prepare(
+      'INSERT INTO user_farms (user_id, production_units, settled_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO NOTHING'
+    )
+    .bind(userId, 5 * BEAN_UNITS, Date.now())
+    .run();
   const created = await select.first<FarmRow>();
   if (!created) throw Errors.internal();
   return created;
@@ -59,15 +70,25 @@ function snapshot(row: FarmRow, now: number, collection: FarmCollection): FarmSt
   const active = row.week_start === weekStart(now);
   return {
     decor: JSON.parse(row.decor),
-    event: currentEvent(now, {
-      crop: active ? row.week_crop : 0, tasks: active ? row.week_tasks : 0, matches: collection.weeklyMatches,
-    }, active ? JSON.parse(row.week_claims) : []),
+    event: currentEvent(
+      now,
+      {
+        crop: active ? row.week_crop : 0,
+        tasks: active ? row.week_tasks : 0,
+        matches: collection.weeklyMatches,
+      },
+      active ? JSON.parse(row.week_claims) : []
+    ),
     collection,
     level: row.level,
     beans: row.beans,
     debt: row.debt,
     version: row.version,
-    productionUnits: productionAfter(row.production_units, now - row.settled_at, farmLevels[row.level - 1].rate),
+    productionUnits: productionAfter(
+      row.production_units,
+      now - row.settled_at,
+      farmLevels[row.level - 1].rate
+    ),
     serverTime: now,
     resetsAt: Date.parse(day + 'T00:00:00+08:00') + 86_400_000,
     completed: {
@@ -91,9 +112,14 @@ router.get('/farm', async (c) => {
   return c.json({ data: snapshot(row, now, collection) });
 });
 
-router.get('/farm/ledger', async c => {
-  return c.json(await page(c, 'SELECT id,reason,delta,balance,debt,match_id,created_at FROM bean_ledger WHERE user_id=?',
-    [c.get('user').id]));
+router.get('/farm/ledger', async (c) => {
+  return c.json(
+    await page(
+      c,
+      'SELECT id,reason,delta,balance,debt,match_id,created_at FROM bean_ledger WHERE user_id=?',
+      [c.get('user').id]
+    )
+  );
 });
 
 router.get('/farm/leaderboard', async (c) => {
@@ -101,7 +127,9 @@ router.get('/farm/leaderboard', async (c) => {
   if ((metric !== 'crop' && metric !== 'level') || (scope !== 'all' && scope !== 'friends')) {
     throw Errors.validation('不支援的排行榜類別');
   }
-  return c.json({ data: await readLeaderboard(c.env.DB, c.get('user').id, Date.now(), metric, scope) });
+  return c.json({
+    data: await readLeaderboard(c.env.DB, c.get('user').id, Date.now(), metric, scope),
+  });
 });
 
 router.get('/farm/trees', async (c) => {
@@ -122,12 +150,31 @@ router.post('/farm/trees/:partner/:action', async (c) => {
 
 router.post('/farm/:action', async (c) => {
   const action = c.req.param('action');
-  if (!['harvest', 'upgrade', 'checkin', 'offers', 'rewards', 'title', 'event', 'buy', 'place', 'remove'].includes(action)) {
+  if (
+    ![
+      'harvest',
+      'upgrade',
+      'checkin',
+      'offers',
+      'rewards',
+      'title',
+      'event',
+      'buy',
+      'place',
+      'remove',
+    ].includes(action)
+  ) {
     throw Errors.notFound('Action');
   }
-  const body = await c.req.json<{
-    version?: number; title?: unknown; startsAt?: number; item?: unknown; price?: unknown;
-  }>().catch(() => null);
+  const body = await c.req
+    .json<{
+      version?: number;
+      title?: unknown;
+      startsAt?: number;
+      item?: unknown;
+      price?: unknown;
+    }>()
+    .catch(() => null);
   if (!Number.isSafeInteger(body?.version)) throw Errors.validation('缺少莊園版本');
 
   const userId = c.get('user').id;
@@ -138,7 +185,13 @@ router.post('/farm/:action', async (c) => {
   const now = Math.max(Date.now(), row.settled_at);
   const day = taipeiDay(now);
   const awards: Award[] = [];
-  const collection = await readCollection(c.env.DB, userId, now, row.title_id, action === 'rewards' ? awards : undefined);
+  const collection = await readCollection(
+    c.env.DB,
+    userId,
+    now,
+    row.title_id,
+    action === 'rewards' ? awards : undefined
+  );
   const state = snapshot(row, now, collection);
   row.production_units = state.productionUnits;
   if (row.week_start !== state.event.startsAt) {
@@ -147,7 +200,7 @@ router.post('/farm/:action', async (c) => {
     row.week_claims = '[]';
   }
   if (action === 'buy' || action === 'place' || action === 'remove') {
-    const id = allDecorIds.find(item => item === body.item);
+    const id = allDecorIds.find((item) => item === body.item);
     if (!id) throw Errors.validation('找不到這件莊園裝飾');
     const { slot, price } = decorCatalog[id];
     const { owned, placed } = state.decor;
@@ -173,11 +226,19 @@ router.post('/farm/:action', async (c) => {
     if (body.startsAt !== row.week_start) throw Errors.conflict('活動已換週，請查看本週挑戰');
     if (!state.event.available) throw Errors.conflict('目前沒有可領取的活動獎勵');
     row.beans += state.event.available;
-    const milestone = state.event.challenges.find(goal => goal.id === 'matches');
+    const milestone = state.event.challenges.find((goal) => goal.id === 'matches');
     if (milestone && !milestone.claimed && milestone.progress >= milestone.target) {
-      awards.push({ kind: 'event', ref: row.week_start, match_id: 0, amount: milestone.reward, target: milestone.target });
+      awards.push({
+        kind: 'event',
+        ref: row.week_start,
+        match_id: 0,
+        amount: milestone.reward,
+        target: milestone.target,
+      });
     }
-    row.week_claims = JSON.stringify(state.event.challenges.filter(c => c.claimed || c.progress >= c.target).map(c => c.id));
+    row.week_claims = JSON.stringify(
+      state.event.challenges.filter((c) => c.claimed || c.progress >= c.target).map((c) => c.id)
+    );
   } else if (action === 'rewards') {
     if (!collection.available) throw Errors.conflict('目前沒有可領取的揪團獎勵');
     row.beans += collection.available;
@@ -195,7 +256,7 @@ router.post('/farm/:action', async (c) => {
     row.decor = JSON.stringify(state.decor);
     collection.available = 0;
   } else if (action === 'title') {
-    const title = achievementIds.find(id => id === body?.title);
+    const title = achievementIds.find((id) => id === body?.title);
     if (body?.title !== null && (!title || !hasAchievement(collection, title))) {
       throw Errors.validation('尚未解鎖這個稱號');
     }
@@ -231,11 +292,30 @@ router.post('/farm/:action', async (c) => {
     `UPDATE user_farms SET level = ?, beans = ?, production_units = ?, settled_at = ?,
        checkin_day = ?, harvest_day = ?, offers_day = ?, reward_counts = ?, title_id = ?, version = version + 1,
        week_start = ?, week_crop = ?, week_tasks = ?, week_claims = ?, decor = ?, debt=?, operation=?, claim_batch=?
-     WHERE user_id = ? AND version = ? RETURNING *`,
-  ).bind(row.level, row.beans, row.production_units, now, row.checkin_day, row.harvest_day,
-    row.offers_day, row.reward_counts, row.title_id, row.week_start, row.week_crop, row.week_tasks,
-    row.week_claims, row.decor, row.debt, reason, awards.length ? JSON.stringify(awards) : null,
-    userId, row.version).first<FarmRow>();
+     WHERE user_id = ? AND version = ? RETURNING *`
+  )
+    .bind(
+      row.level,
+      row.beans,
+      row.production_units,
+      now,
+      row.checkin_day,
+      row.harvest_day,
+      row.offers_day,
+      row.reward_counts,
+      row.title_id,
+      row.week_start,
+      row.week_crop,
+      row.week_tasks,
+      row.week_claims,
+      row.decor,
+      row.debt,
+      reason,
+      awards.length ? JSON.stringify(awards) : null,
+      userId,
+      row.version
+    )
+    .first<FarmRow>();
   if (!saved) throw stale();
   return c.json({ data: snapshot(saved, now, collection) });
 });

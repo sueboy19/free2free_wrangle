@@ -39,10 +39,13 @@ app.use('*', async (c, next) => {
 });
 
 app.use('*', limitRequests);
-app.use('*', bodyLimit({
-  maxSize: 64 * 1024,
-  onError: c => c.json({ code: 'PAYLOAD_TOO_LARGE', error: '請求內容超過 64 KiB' }, 413),
-}));
+app.use(
+  '*',
+  bodyLimit({
+    maxSize: 64 * 1024,
+    onError: (c) => c.json({ code: 'PAYLOAD_TOO_LARGE', error: '請求內容超過 64 KiB' }, 413),
+  })
+);
 
 app.onError((err, c) => {
   const error = err instanceof AppError ? err : Errors.internal();
@@ -75,7 +78,10 @@ app.route('/', farmRoutes);
 
 export default Object.assign(app, {
   async scheduled(event: ScheduledController, env: Cloudflare.Env) {
-    await Promise.all([scheduledPromotionSync(event, env), cleanupLogins(env.DB),
-      env.DB.prepare('DELETE FROM security_events WHERE created_at < unixepoch()-2592000').run()]);
+    await Promise.all([
+      scheduledPromotionSync(event, env),
+      cleanupLogins(env.DB),
+      env.DB.prepare('DELETE FROM security_events WHERE created_at < unixepoch()-2592000').run(),
+    ]);
   },
 });

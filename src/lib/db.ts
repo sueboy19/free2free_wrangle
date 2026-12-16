@@ -221,7 +221,10 @@ export class DB {
     return (result.meta.changes || 0) > 0;
   }
 
-  async findActivityByStoreBrandAndProduct(storeBrand: string, productName: string): Promise<Activity | null> {
+  async findActivityByStoreBrandAndProduct(
+    storeBrand: string,
+    productName: string
+  ): Promise<Activity | null> {
     const activity = await this.db
       .prepare(
         `SELECT * FROM activities WHERE store_brand = ? AND JSON_EXTRACT(metadata, '$.product_name') = ? LIMIT 1`
@@ -649,7 +652,7 @@ export class DB {
 
   async cleanupExpiredRefreshTokens(): Promise<number> {
     const result = await this.db
-      .prepare("DELETE FROM refresh_tokens WHERE unixepoch(expires_at) <= unixepoch()")
+      .prepare('DELETE FROM refresh_tokens WHERE unixepoch(expires_at) <= unixepoch()')
       .run();
 
     return result.meta.changes || 0;

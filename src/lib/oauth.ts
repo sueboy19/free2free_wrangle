@@ -40,12 +40,12 @@ export class FacebookOAuthProvider implements OAuthProviderInterface {
     this.client = new Facebook(config.clientId, config.clientSecret, config.redirectUri);
   }
 
-  getAuthUrl(state: string, _codeVerifier?: string): string {
+  getAuthUrl(state: string): string {
     const scopes = ['email', 'public_profile'];
     return this.client.createAuthorizationURL(state, scopes).toString();
   }
 
-  async exchangeCodeForToken(code: string, _codeVerifier?: string): Promise<string> {
+  async exchangeCodeForToken(code: string): Promise<string> {
     try {
       const tokens = await this.client.validateAuthorizationCode(code);
       return tokens.accessToken();
@@ -86,7 +86,7 @@ export class FacebookOAuthProvider implements OAuthProviderInterface {
         email: data.email || '',
         avatar_url: data.picture?.data?.url,
       };
-    } catch (e) {
+    } catch {
       throw new Error('無法獲取用戶資訊');
     }
   }
@@ -144,7 +144,7 @@ export class GoogleOAuthProvider implements OAuthProviderInterface {
         email: data.email || '',
         avatar_url: data.picture,
       };
-    } catch (e) {
+    } catch {
       throw new Error('無法獲取 Google 用戶資訊，請重新登入');
     }
   }
@@ -202,7 +202,7 @@ export class LineOAuthProvider implements OAuthProviderInterface {
         email: data.email || '',
         avatar_url: data.picture,
       };
-    } catch (e) {
+    } catch {
       throw new Error('無法獲取 Line 用戶資訊，請重新登入');
     }
   }
@@ -232,8 +232,5 @@ export class OAuthProviderFactory {
     return ['google', 'line'].includes(provider);
   }
 }
-
-// 為了向後相容，保留舊的接口名稱
-export interface OAuthProvider extends OAuthProviderInterface {}
 
 export { Facebook, Google, Line };

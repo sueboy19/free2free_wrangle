@@ -2,10 +2,22 @@ import { Hono } from 'hono';
 import { page } from '../lib/page';
 import { Errors } from '../lib/errors';
 import { readJsonBody } from '../lib/json';
-import { activePromotionSql, promotionWindowSql, PUBLIC_FEED_SQL, syncCoffeePromotions } from '../lib/promotions';
+import {
+  activePromotionSql,
+  promotionWindowSql,
+  PUBLIC_FEED_SQL,
+  syncCoffeePromotions,
+} from '../lib/promotions';
 import { adminAuthMiddleware } from '../middleware/auth';
 import type { Location, MeetingStoreCatalogEntry } from '../types';
-import { districtsForCity, locationRegion, normalizeRegionName, splitLocationAddress, taiwanCities, taiwanDistricts } from '../../shared/taiwanRegions';
+import {
+  districtsForCity,
+  locationRegion,
+  normalizeRegionName,
+  splitLocationAddress,
+  taiwanCities,
+  taiwanDistricts,
+} from '../../shared/taiwanRegions';
 import { isMeetingStoreBrand } from '../../shared/meetingStoreBrands';
 
 const router = new Hono<{ Bindings: Env }>();
@@ -43,19 +55,33 @@ router.get('/admin/meeting-store-catalog', adminAuthMiddleware, async (c) => {
   const limit = Number(rawLimit);
   const offset = (page - 1) * limit;
 
-  if (!/^\d+$/u.test(rawPage) || !Number.isSafeInteger(page) || !Number.isSafeInteger(offset) || page < 1 ||
-    !/^\d+$/u.test(rawLimit) || limit < 1 || limit > 100) {
+  if (
+    !/^\d+$/u.test(rawPage) ||
+    !Number.isSafeInteger(page) ||
+    !Number.isSafeInteger(offset) ||
+    page < 1 ||
+    !/^\d+$/u.test(rawLimit) ||
+    limit < 1 ||
+    limit > 100
+  ) {
     throw Errors.validation('頁碼須為正整數，每頁可查詢 1 到 100 筆');
   }
-  if ((brand && !isMeetingStoreBrand(brand)) ||
-    (city && !taiwanCities.includes(city)) || (district && !districtsForCity(city).includes(district)) ||
-    keyword.length > 120) {
+  if (
+    (brand && !isMeetingStoreBrand(brand)) ||
+    (city && !taiwanCities.includes(city)) ||
+    (district && !districtsForCity(city).includes(district)) ||
+    keyword.length > 120
+  ) {
     throw Errors.validation('請選擇有效的品牌及地區，搜尋關鍵字最多 120 字');
   }
 
   const filters: string[] = [];
   const params: string[] = [];
-  for (const [column, value] of [['brand', brand], ['city', city], ['district', district]] as const) {
+  for (const [column, value] of [
+    ['brand', brand],
+    ['city', city],
+    ['district', district],
+  ] as const) {
     if (value) {
       filters.push(`${column} = ?`);
       params.push(value);
@@ -68,10 +94,12 @@ router.get('/admin/meeting-store-catalog', adminAuthMiddleware, async (c) => {
   }
   const where = filters.length ? 'WHERE ' + filters.join(' AND ') : '';
   const [count, rows] = await c.env.DB.batch<Record<string, unknown>>([
-    c.env.DB.prepare(`SELECT COUNT(*) AS total FROM meeting_store_catalog ${where}`).bind(...params),
+    c.env.DB.prepare(`SELECT COUNT(*) AS total FROM meeting_store_catalog ${where}`).bind(
+      ...params
+    ),
     c.env.DB.prepare(
       `SELECT id, brand, city, district, name, address FROM meeting_store_catalog ${where}
-       ORDER BY brand, city, district, name, address, id LIMIT ? OFFSET ?`,
+       ORDER BY brand, city, district, name, address, id LIMIT ? OFFSET ?`
     ).bind(...params, limit, offset),
   ]);
   c.header('Cache-Control', 'private, no-store');
@@ -98,8 +126,10 @@ router.post('/admin/meeting-store-catalog', adminAuthMiddleware, async (c) => {
     `INSERT INTO meeting_store_catalog (brand, city, district, name, address)
      VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (brand, city, district, name, address) DO NOTHING
-     RETURNING id, brand, city, district, name, address`,
-  ).bind(brand, city, district, name, fullAddress).first<MeetingStoreCatalogEntry>();
+     RETURNING id, brand, city, district, name, address`
+  )
+    .bind(brand, city, district, name, fullAddress)
+    .first<MeetingStoreCatalogEntry>();
   if (!store) throw Errors.conflict('這筆門市已收錄');
   return c.json({ data: store }, 201);
 });
@@ -107,10 +137,15 @@ router.post('/admin/meeting-store-catalog', adminAuthMiddleware, async (c) => {
 router.get('/activities', async (c) => {
   const availableOnly = c.req.query('available') === 'true';
   c.header('Cache-Control', 'no-store');
-  return c.json(await page(c, `${ACTIVITIES_WITH_DETAILS}
+  return c.json(
+    await page(
+      c,
+      `${ACTIVITIES_WITH_DETAILS}
      WHERE a.unpublished_by_admin = 0 AND ${PUBLIC_FEED_SQL}
        ${availableOnly ? `AND (a.store_brand IS NULL OR (${activePromotionSql()}))` : ''}
-     `));
+     `
+    )
+  );
 });
 
 router.get('/activities/:id', async (c) => {
@@ -194,12 +229,14 @@ router.put('/admin/locations/:id', adminAuthMiddleware, async (c) => {
     switch (key) {
       case 'name':
       case 'address':
-        if (typeof value !== 'string' || !value.trim()) throw Errors.validation('請填寫地點名稱與地址');
+        if (typeof value !== 'string' || !value.trim())
+          throw Errors.validation('請填寫地點名稱與地址');
         fields[key] = value.trim();
         break;
       case 'latitude':
       case 'longitude':
-        if (typeof value !== 'number' || !Number.isFinite(value)) throw Errors.validation('請填寫有效的座標');
+        if (typeof value !== 'number' || !Number.isFinite(value))
+          throw Errors.validation('請填寫有效的座標');
         break;
       default:
         throw Errors.validation('地點欄位無法更新');
@@ -219,7 +256,8 @@ router.put('/admin/locations/:id', adminAuthMiddleware, async (c) => {
   const updates = Object.keys(fields).map((key) => `${key} = ?`);
   const location = updates.length
     ? await c.env.DB.prepare(`UPDATE locations SET ${updates.join(', ')} WHERE id = ? RETURNING *`)
-      .bind(...Object.values(fields), id).first<Location>()
+        .bind(...Object.values(fields), id)
+        .first<Location>()
     : await c.env.DB.prepare('SELECT * FROM locations WHERE id = ?').bind(id).first<Location>();
 
   if (!location) throw Errors.notFound('Location');
@@ -247,7 +285,15 @@ router.post('/admin/activities', adminAuthMiddleware, async (c) => {
     `INSERT INTO activities (title, target_count, location_id, description, created_by, store_brand, metadata)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
   )
-    .bind(title, target_count, location_id, description || null, (user as any).id, store_brand || null, metadata || null)
+    .bind(
+      title,
+      target_count,
+      location_id,
+      description || null,
+      (user as any).id,
+      store_brand || null,
+      metadata || null
+    )
     .run();
 
   const activity = await c.env.DB.prepare('SELECT * FROM activities WHERE id = ?')
@@ -276,10 +322,14 @@ router.put('/admin/activities/:id/publication', adminAuthMiddleware, async (c) =
      WHERE a.id = ?2 AND (?1 = 1 OR a.store_brand IS NULL OR (
        (a.promotion_source IS NULL OR a.promotion_enabled = 1) AND ${promotionWindowSql()}
      ))
-     RETURNING id, unpublished_by_admin`,
-  ).bind(Number(!published), id).first<{ id: number; unpublished_by_admin: 0 | 1 }>();
+     RETURNING id, unpublished_by_admin`
+  )
+    .bind(Number(!published), id)
+    .first<{ id: number; unpublished_by_admin: 0 | 1 }>();
   if (!updated) {
-    const activity = await c.env.DB.prepare('SELECT id FROM activities WHERE id = ?').bind(id).first();
+    const activity = await c.env.DB.prepare('SELECT id FROM activities WHERE id = ?')
+      .bind(id)
+      .first();
     if (!activity) throw Errors.notFound('Activity', '活動不存在');
     throw Errors.conflict('優惠尚未開始、已到期或來源已下架，無法重新上架');
   }
@@ -325,13 +375,21 @@ async function deleteActivitiesWithoutMatches(db: D1Database, ids: number[]) {
   const requestedIds = JSON.stringify(ids);
   // The guard covers the entire selection in the same write, including concurrent match creation.
   const [deletion, blocked] = await db.batch<{ activity_id: number }>([
-    db.prepare(`DELETE FROM activities
+    db
+      .prepare(
+        `DELETE FROM activities
       WHERE id IN (SELECT value FROM json_each(?1))
         AND NOT EXISTS (
           SELECT 1 FROM matches WHERE activity_id IN (SELECT value FROM json_each(?1))
-        )`).bind(requestedIds),
-    db.prepare(`SELECT DISTINCT activity_id FROM matches
-      WHERE activity_id IN (SELECT value FROM json_each(?)) ORDER BY activity_id`).bind(requestedIds),
+        )`
+      )
+      .bind(requestedIds),
+    db
+      .prepare(
+        `SELECT DISTINCT activity_id FROM matches
+      WHERE activity_id IN (SELECT value FROM json_each(?)) ORDER BY activity_id`
+      )
+      .bind(requestedIds),
   ]);
 
   if (blocked.results.length > 0) {
@@ -355,8 +413,11 @@ router.delete('/admin/activities/:id', adminAuthMiddleware, async (c) => {
 // 批次刪除活動
 router.post('/admin/activities/batch-delete', adminAuthMiddleware, async (c) => {
   const { ids } = await readJsonBody(c.req);
-  if (!Array.isArray(ids) || ids.length === 0 ||
-      ids.some((id) => !Number.isSafeInteger(id) || id < 1)) {
+  if (
+    !Array.isArray(ids) ||
+    ids.length === 0 ||
+    ids.some((id) => !Number.isSafeInteger(id) || id < 1)
+  ) {
     throw Errors.validation('請提供有效的活動 ID 列表');
   }
 

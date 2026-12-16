@@ -16,8 +16,12 @@ router.post('/reviews', authMiddleware, async (c) => {
     throw Errors.validation('Missing required fields');
   }
 
-  if (!Number.isSafeInteger(match_id) || match_id < 1 ||
-      !Number.isSafeInteger(reviewee_id) || reviewee_id < 1) {
+  if (
+    !Number.isSafeInteger(match_id) ||
+    match_id < 1 ||
+    !Number.isSafeInteger(reviewee_id) ||
+    reviewee_id < 1
+  ) {
     throw Errors.validation('揪團或評價對象無效');
   }
   if (!Number.isInteger(score) || score < 1 || score > 5) {
@@ -39,7 +43,9 @@ router.post('/reviews', authMiddleware, async (c) => {
          SELECT 1 FROM reviews WHERE match_id = m.id AND reviewer_id = ?1 AND reviewee_id = ?2
        )
      RETURNING *`
-  ).bind(reviewerId, reviewee_id, score, comment?.trim() || null, match_id).first();
+  )
+    .bind(reviewerId, reviewee_id, score, comment?.trim() || null, match_id)
+    .first();
   if (review) return c.json({ data: review });
 
   const state = await c.env.DB.prepare(
@@ -48,7 +54,9 @@ router.post('/reviews', authMiddleware, async (c) => {
          SELECT 1 FROM match_participants WHERE match_id = m.id AND user_id = ?1 AND status = 'approved'
        ) AS eligible_viewer
      FROM matches m WHERE m.id = ?3`
-  ).bind(reviewerId, reviewee_id, match_id).first<{ status: string; can_review: number; eligible_viewer: number }>();
+  )
+    .bind(reviewerId, reviewee_id, match_id)
+    .first<{ status: string; can_review: number; eligible_viewer: number }>();
 
   if (!state) throw Errors.notFound('Match', '揪團不存在');
   if (state.status !== 'completed') throw Errors.conflict('只能評分已完成的揪團');
@@ -89,7 +97,9 @@ router.post('/reviews/:id/like', authMiddleware, async (c) => {
     throw Errors.validation('is_like must be a boolean');
   }
 
-  const visible = await c.env.DB.prepare('SELECT id FROM reviews WHERE id = ? AND hidden = 0').bind(reviewId).first();
+  const visible = await c.env.DB.prepare('SELECT id FROM reviews WHERE id = ? AND hidden = 0')
+    .bind(reviewId)
+    .first();
   if (!visible) throw Errors.notFound('Review', '評價不存在');
 
   const existing = await c.env.DB.prepare(
@@ -127,12 +137,17 @@ router.delete('/reviews/:id', authMiddleware, async (c) => {
     )
   )`;
   const [, result] = await c.env.DB.batch([
-    c.env.DB.prepare(`DELETE FROM review_likes WHERE review_id IN (SELECT id FROM reviews WHERE ${removable})`)
-      .bind(reviewId, (user as any).id),
+    c.env.DB.prepare(
+      `DELETE FROM review_likes WHERE review_id IN (SELECT id FROM reviews WHERE ${removable})`
+    ).bind(reviewId, (user as any).id),
     c.env.DB.prepare(`DELETE FROM reviews WHERE ${removable}`).bind(reviewId, (user as any).id),
   ]);
-  if (!result.meta.changes && await c.env.DB.prepare('SELECT id FROM reviews WHERE id = ? AND reviewer_id = ?')
-    .bind(reviewId, (user as any).id).first()) {
+  if (
+    !result.meta.changes &&
+    (await c.env.DB.prepare('SELECT id FROM reviews WHERE id = ? AND reviewer_id = ?')
+      .bind(reviewId, (user as any).id)
+      .first())
+  ) {
     throw Errors.conflict('此評價涉及回報案件，須保留供審查');
   }
 

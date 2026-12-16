@@ -6,7 +6,10 @@ type App = { Bindings: Env };
 
 export const securityHeaders: MiddlewareHandler<App> = async (c, next) => {
   await next();
-  c.header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+  c.header(
+    'Content-Security-Policy',
+    "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+  );
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('X-Frame-Options', 'DENY');
   c.header('Referrer-Policy', 'no-referrer');
@@ -15,7 +18,8 @@ export const securityHeaders: MiddlewareHandler<App> = async (c, next) => {
   if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store');
 };
 
-type Binding = 'EDGE_LIMIT' | 'LOGIN_LIMIT' | 'WRITE_LIMIT' | 'ACCOUNT_LIMIT' | 'CREATE_LIMIT' | 'READ_LIMIT';
+type Binding =
+  'EDGE_LIMIT' | 'LOGIN_LIMIT' | 'WRITE_LIMIT' | 'ACCOUNT_LIMIT' | 'CREATE_LIMIT' | 'READ_LIMIT';
 
 // `limit` names the binding for security notifications and is kept out of the response.
 async function check(env: Env, name: Binding, key: string) {
@@ -29,9 +33,14 @@ async function check(env: Env, name: Binding, key: string) {
   }
   if (allowed === undefined) {
     console.error('Rate limiter unavailable', name);
-    throw Object.assign(new AppError(503, 'LIMIT_UNAVAILABLE', '服務暫時無法使用，請稍後再試'), { limit: name });
+    throw Object.assign(new AppError(503, 'LIMIT_UNAVAILABLE', '服務暫時無法使用，請稍後再試'), {
+      limit: name,
+    });
   }
-  if (!allowed) throw Object.assign(new AppError(429, 'RATE_LIMITED', '操作太頻繁，請在 60 秒後再試'), { limit: name });
+  if (!allowed)
+    throw Object.assign(new AppError(429, 'RATE_LIMITED', '操作太頻繁，請在 60 秒後再試'), {
+      limit: name,
+    });
 }
 
 function isWrite(method: string) {
@@ -48,9 +57,13 @@ export const limitRequests: MiddlewareHandler<App> = async (c, next) => {
   } else {
     await check(c.env, 'EDGE_LIMIT', ip);
     if (path.startsWith('/auth/') && path !== '/auth/me') {
-      const step = path.endsWith('/callback') ? 'callback'
-        : path === '/auth/exchange-code' ? 'exchange'
-        : path === '/auth/refresh' ? 'refresh' : 'start';
+      const step = path.endsWith('/callback')
+        ? 'callback'
+        : path === '/auth/exchange-code'
+          ? 'exchange'
+          : path === '/auth/refresh'
+            ? 'refresh'
+            : 'start';
       await check(c.env, 'LOGIN_LIMIT', step + ':' + ip);
     }
     if (isWrite(method)) await check(c.env, 'WRITE_LIMIT', ip);

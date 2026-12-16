@@ -25,8 +25,14 @@ export const PROMOTION_SNAPSHOT = `json_object('title', a.title, 'description', 
   'promotion_starts_at', a.promotion_starts_at, 'promotion_ends_at', a.promotion_ends_at)`;
 
 export function matchActivityField(
-  field: 'title' | 'description' | 'store_brand' | 'metadata' | 'promotion_starts_at' | 'promotion_ends_at',
-  alias = true,
+  field:
+    | 'title'
+    | 'description'
+    | 'store_brand'
+    | 'metadata'
+    | 'promotion_starts_at'
+    | 'promotion_ends_at',
+  alias = true
 ): string {
   return `CASE WHEN m.activity_snapshot IS NULL THEN a.${field}
     ELSE json_extract(m.activity_snapshot, '$.${field}') END${alias ? ' AS ' + field : ''}`;
@@ -38,8 +44,11 @@ function promotionDate(value: string | null | undefined, isEnd = false): string 
   const calendarDay = taipeiDayStart(value);
   if (calendarDay) return isEnd ? nextDay(calendarDay) : calendarDay;
 
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
-      || !taipeiDayStart(value.slice(0, 10)) || !Number.isFinite(Date.parse(value))) {
+  if (
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
+    !taipeiDayStart(value.slice(0, 10)) ||
+    !Number.isFinite(Date.parse(value))
+  ) {
     throw Errors.upstream('優惠來源回傳無效日期');
   }
 
@@ -75,9 +84,16 @@ async function fetchPromotions(): Promise<ImportedPromotion[]> {
     const page = await response.json<CoffeePromoResponse>().catch(() => {
       throw Errors.upstream('優惠來源回傳無效資料');
     });
-    if (!page || !Number.isSafeInteger(page.total) || page.total < 0 || page.offset !== offset ||
-        (total !== undefined && total !== page.total) || !page.data ||
-        typeof page.data !== 'object' || Array.isArray(page.data)) {
+    if (
+      !page ||
+      !Number.isSafeInteger(page.total) ||
+      page.total < 0 ||
+      page.offset !== offset ||
+      (total !== undefined && total !== page.total) ||
+      !page.data ||
+      typeof page.data !== 'object' ||
+      Array.isArray(page.data)
+    ) {
       throw Errors.upstream('優惠來源的分頁資料已變更，請重新同步');
     }
 
@@ -100,25 +116,47 @@ async function fetchPromotions(): Promise<ImportedPromotion[]> {
 
           if (category !== 'coffee' || isHealthGoOffer(item)) continue;
           const name = item.product_name;
-          if (typeof name !== 'string' || !name.trim()) throw Errors.upstream('優惠來源缺少咖啡品名');
+          if (typeof name !== 'string' || !name.trim())
+            throw Errors.upstream('優惠來源缺少咖啡品名');
           const dealType = typeof item.deal_type === 'string' ? item.deal_type : '';
           const value = coffeeValue(name, dealType);
           if (!value) continue;
           // The legacy Monday rule is a calendar reminder, not a verified store offer.
           if (item.source === 'recurring' && item.recurring_pattern === 'monday-coffee') continue;
-          const channel = item.purchase_channel || (item.purchase_url ? 'LINE 禮物' :
-            item.source === 'recurring' && brand === 'familymart' ? '全家 APP' : null);
-          const eligibility = item.eligibility || (channel === 'OPENPOINT' ? '行動隨時取，限會員' :
-            channel === '全家 APP' ? '隨買跨店取，限全家會員' : null);
+          const channel =
+            item.purchase_channel ||
+            (item.purchase_url
+              ? 'LINE 禮物'
+              : item.source === 'recurring' && brand === 'familymart'
+                ? '全家 APP'
+                : null);
+          const eligibility =
+            item.eligibility ||
+            (channel === 'OPENPOINT'
+              ? '行動隨時取，限會員'
+              : channel === '全家 APP'
+                ? '隨買跨店取，限全家會員'
+                : null);
 
           const startsAt = promotionDate(item.start_date);
           const endsAt = promotionDate(item.end_date, true);
-          if (startsAt && endsAt && startsAt >= endsAt) throw Errors.upstream('優惠來源回傳無效的有效期間');
+          if (startsAt && endsAt && startsAt >= endsAt)
+            throw Errors.upstream('優惠來源回傳無效的有效期間');
 
-          const product = name.normalize('NFKC').toLowerCase()
+          const product = name
+            .normalize('NFKC')
+            .toLowerCase()
             .replace(/(?:買)?\d+杯?送\d+杯?|買一送一|\s+/gu, '');
           const identity = channel
-            ? JSON.stringify([brand, channel, product, value.kind, item.purchase_url || '', startsAt, endsAt])
+            ? JSON.stringify([
+                brand,
+                channel,
+                product,
+                value.kind,
+                item.purchase_url || '',
+                startsAt,
+                endsAt,
+              ])
             : key;
           // Official IDs are stable. Never collapse different purchase channels or voucher links.
           if (offers.has(identity) && item.source !== 'official') continue;
@@ -162,11 +200,18 @@ async function fetchPromotions(): Promise<ImportedPromotion[]> {
 
 // Reuse the previous feed owner only while they still have admin access.
 // An initial manual import establishes ownership without a hard-coded account.
-export async function scheduledPromotionSync(_event: ScheduledController, env: Pick<Cloudflare.Env, 'DB'>) {
-  const owner = await env.DB.prepare(`SELECT a.created_by FROM activities a
+export async function scheduledPromotionSync(
+  _event: ScheduledController,
+  env: Pick<Cloudflare.Env, 'DB'>
+) {
+  const owner = await env.DB.prepare(
+    `SELECT a.created_by FROM activities a
     JOIN users u ON u.id = a.created_by AND u.is_admin = 1
     WHERE a.promotion_source = ?
-    ORDER BY a.promotion_synced_at DESC, a.id DESC LIMIT 1`).bind(SOURCE).first<{ created_by: number }>();
+    ORDER BY a.promotion_synced_at DESC, a.id DESC LIMIT 1`
+  )
+    .bind(SOURCE)
+    .first<{ created_by: number }>();
   if (!owner) throw new Error('咖啡優惠需要由管理員先匯入一次');
   const summary = await syncCoffeePromotions(env.DB, owner.created_by);
   console.log('[coffee-promotions] scheduled sync', summary);
@@ -182,38 +227,80 @@ export async function syncCoffeePromotions(db: D1Database, userId: number) {
   const syncedAt = new Date().toISOString();
 
   const operations = [
-    db.prepare(`INSERT INTO promotion_feed_sync (source, started_at, run_id) VALUES (?, ?, ?)
+    db
+      .prepare(
+        `INSERT INTO promotion_feed_sync (source, started_at, run_id) VALUES (?, ?, ?)
       ON CONFLICT (source) DO UPDATE SET started_at = excluded.started_at, run_id = excluded.run_id
-      WHERE excluded.started_at >= promotion_feed_sync.started_at`).bind(SOURCE, startedAt, runId),
-    db.prepare(`INSERT INTO locations (name, address, latitude, longitude)
-      SELECT ?, ?, ?, ? WHERE ${permitted} AND NOT EXISTS (SELECT 1 FROM locations WHERE name = ?)`)
+      WHERE excluded.started_at >= promotion_feed_sync.started_at`
+      )
+      .bind(SOURCE, startedAt, runId),
+    db
+      .prepare(
+        `INSERT INTO locations (name, address, latitude, longitude)
+      SELECT ?, ?, ?, ? WHERE ${permitted} AND NOT EXISTS (SELECT 1 FROM locations WHERE name = ?)`
+      )
       .bind(STORE.name, STORE.address, STORE.latitude, STORE.longitude, ...guard, STORE.name),
     // Unpublish absent offers and restore the current feed in the same transaction.
-    db.prepare(`UPDATE activities SET promotion_enabled = 0
-      WHERE promotion_source = ? AND promotion_enabled = 1 AND ${permitted}`)
+    db
+      .prepare(
+        `UPDATE activities SET promotion_enabled = 0
+      WHERE promotion_source = ? AND promotion_enabled = 1 AND ${permitted}`
+      )
       .bind(SOURCE, ...guard),
   ];
 
   for (const offer of offers) {
     // If the source loses the product link AND the stock field, keep a tracked
     // product disabled until a subsequent import can confirm availability.
-    const trackingGuard = offer.tracked ? '' : `AND CASE WHEN json_valid(metadata) THEN
+    const trackingGuard = offer.tracked
+      ? ''
+      : `AND CASE WHEN json_valid(metadata) THEN
       json_extract(metadata, '$.purchase_url') IS NULL AND json_extract(metadata, '$.availability') IS NULL
       ELSE 1 END`;
     operations.push(
-      db.prepare(`UPDATE activities SET title = ?, description = ?, metadata = ?, promotion_starts_at = ?,
+      db
+        .prepare(
+          `UPDATE activities SET title = ?, description = ?, metadata = ?, promotion_starts_at = ?,
         promotion_ends_at = ?, promotion_synced_at = ?, promotion_enabled = ?
-        WHERE promotion_source = ? AND store_brand = ? AND promotion_external_id = ? AND ${permitted} ${trackingGuard}`)
-        .bind(offer.title, offer.name, offer.metadata, offer.startsAt, offer.endsAt, syncedAt, offer.enabled,
-          SOURCE, offer.brand, offer.id, ...guard),
-      db.prepare(`INSERT INTO activities (title, target_count, location_id, description, created_by, store_brand,
+        WHERE promotion_source = ? AND store_brand = ? AND promotion_external_id = ? AND ${permitted} ${trackingGuard}`
+        )
+        .bind(
+          offer.title,
+          offer.name,
+          offer.metadata,
+          offer.startsAt,
+          offer.endsAt,
+          syncedAt,
+          offer.enabled,
+          SOURCE,
+          offer.brand,
+          offer.id,
+          ...guard
+        ),
+      db
+        .prepare(
+          `INSERT INTO activities (title, target_count, location_id, description, created_by, store_brand,
         metadata, promotion_source, promotion_external_id, promotion_starts_at, promotion_ends_at,
         promotion_synced_at, promotion_enabled)
         SELECT ?, 2, (SELECT id FROM locations WHERE name = ? ORDER BY id LIMIT 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         WHERE ${permitted}
-        ON CONFLICT (promotion_source, store_brand, promotion_external_id) DO NOTHING`)
-        .bind(offer.title, STORE.name, offer.name, userId, offer.brand, offer.metadata, SOURCE, offer.id,
-          offer.startsAt, offer.endsAt, syncedAt, offer.enabled, ...guard),
+        ON CONFLICT (promotion_source, store_brand, promotion_external_id) DO NOTHING`
+        )
+        .bind(
+          offer.title,
+          STORE.name,
+          offer.name,
+          userId,
+          offer.brand,
+          offer.metadata,
+          SOURCE,
+          offer.id,
+          offer.startsAt,
+          offer.endsAt,
+          syncedAt,
+          offer.enabled,
+          ...guard
+        )
     );
   }
 
