@@ -318,9 +318,10 @@ curl -X PUT "http://127.0.0.1:8787/matches/$MATCH_ID/status" \
 
 ## 注意事項
 
-1. **Mock 登入僅適用於非生產環境**
-   - 生產環境 (`ENVIRONMENT=production`) 禁用 mock 登入
-   - 本地開發和 staging 環境可以使用
+1. **Mock 登入僅適用於本機開發**
+   - 必須同時符合 `ENVIRONMENT=development` 和 `ENABLE_MOCK_LOGIN=true`
+   - `ENABLE_MOCK_LOGIN` 只設定在 `.dev.vars`，部署不會讀取此檔
+   - 生產環境和 staging 一律禁用 mock 登入
 
 2. **Token 有效期**
    - Access Token: 15 分鐘

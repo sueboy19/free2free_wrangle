@@ -13,7 +13,7 @@ const config = {
   ENVIRONMENT: 'development', FRONTEND_URL: 'https://app.example.test',
   BACKEND_API_BASE_URL: 'https://api.example.test', CORS_ORIGINS: 'https://app.example.test',
   FACEBOOK_KEY: 'local', FACEBOOK_SECRET: 'local', GOOGLE_KEY: 'local', GOOGLE_SECRET: 'local',
-  LINE_KEY: 'local', LINE_SECRET: 'local',
+  LINE_KEY: 'local', LINE_SECRET: 'local', ENABLE_MOCK_LOGIN: 'true',
 };
 const proof = 'a'.repeat(64);
 const profile = { id: 'oauth-fixture', name: '測試帳號', email: 'user@example.test' };
@@ -111,6 +111,17 @@ it('keeps mock sign-in disabled outside local development', async () => {
     ...config, ENVIRONMENT: 'production', EDGE_LIMIT: allow, LOGIN_LIMIT: allow, WRITE_LIMIT: allow,
   });
   expect(r.status).toBe(403);
+  // Development alone is not enough: the switch must be on as well.
+  expect((await app.request('/auth/mock', { method: 'POST', body: '{}' }, { ...config, ENABLE_MOCK_LOGIN: 'false' })).status).toBe(403);
+  expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first('n')).toBe(0);
+});
+
+it('removes expired login transactions when a new one starts', async () => {
+  await begin('google');
+  await env.DB.prepare('UPDATE login_states SET expires_at=unixepoch()').run();
+  await begin('google');
+  const rows = await env.DB.prepare('SELECT count(*) AS n FROM login_states').first('n');
+  expect(rows).toBe(1);
 });
 
 const callback = (name:string, state:string, cookie:string) =>

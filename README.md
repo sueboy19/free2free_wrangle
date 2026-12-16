@@ -474,17 +474,18 @@ wrangler d1 execute DB --env production --remote --command="..."
 
 ## 安全標頭與請求限制
 
-正式 Worker 的五組 `[[env.production.ratelimits]]` 設定見 `wrangler.toml.example`。部署前執行 `npx wrangler deploy --dry-run --env production` 核對綁定。各限制依 Cloudflare 節點計數，適用於抑制短時間大量操作，無法保證全球精確配額。開發環境可省略綁定。
+正式 Worker 的六組 `[[env.production.ratelimits]]` 設定見 `wrangler.toml.example`。部署前執行 `npx wrangler deploy --dry-run --env production` 核對綁定。各限制依 Cloudflare 節點計數，適用於抑制短時間大量操作，無法保證全球精確配額。開發環境可省略綁定。自訂網域設定在 `[env.production]` 之下，不帶 `--env production` 的部署不會接管正式網域。
 
 | 綁定 | 每 60 秒額度 | 計算方式 |
 | --- | ---: | --- |
 | EDGE_LIMIT | 300 | 來源 IP，排除預檢和登出 |
 | LOGIN_LIMIT | 30 | 同一 IP 的登入起始、回呼、交換、更新、登出各自計算 |
 | WRITE_LIMIT | 120 | 同一 IP 的寫入，登出另計 |
+| READ_LIMIT | 120 | 同一 IP 的讀取；已驗證帳號的讀取另以帳號計算 |
 | ACCOUNT_LIMIT | 60 | 已驗證帳號的寫入，登出另計 |
 | CREATE_LIMIT | 10 | 同一帳號的開團、管理員匯入優惠各自計算 |
 
-IP 取自 Cloudflare 提供的 `CF-Connecting-IP` 並雜湊後使用。預檢由 CORS 中介層處理。超限回傳 HTTP 429，正式環境所需的限流綁定故障時回傳 HTTP 503，兩者均附 `Retry-After: 60`。請求內容超過 64 KiB 回傳 HTTP 413。測試使用本機隔離環境，不在正式站大量發送請求。
+IP 取自 Cloudflare 提供的 `CF-Connecting-IP` 並雜湊後使用。預檢由 CORS 中介層處理。超限回傳 HTTP 429，正式環境所需的限流綁定故障時回傳 HTTP 503，兩者均附 `Retry-After: 60`，並將綁定名稱記入 `security_events` 供管理員通知顯示。請求內容超過 64 KiB 回傳 HTTP 413。測試使用本機隔離環境，不在正式站大量發送請求。
 
 前端由 Cloudflare Pages 讀取 `frontend/public/_headers`，建置後確認 `dist/_headers` 存在。更換正式 API 網域時，同步調整 `connect-src` 和正式前端的 API 設定。Worker 回應標頭由 `src/middleware/security.ts` 設定。相依套件可在根目錄、`frontend`、`frontend/e2e` 分別執行 `npm audit --include=dev` 檢查。
 
@@ -496,7 +497,7 @@ IP 取自 Cloudflare 提供的 `CF-Connecting-IP` 並雜湊後使用。預檢由
 
 1. 登入頁使用 Web Crypto 產生隨機驗證碼，只在目前分頁保存。前端以 SHA-256 摘要作為 `challenge` 前往 `GET /auth/:provider`。後端建立限時 5 分鐘的交易，設定 Secure、HttpOnly、SameSite=Lax 的主機限定 Cookie。Google 和 LINE 另使用服務端 PKCE。
 2. 服務回呼需符合登入服務、原瀏覽器 Cookie、隨機狀態和期限。資料庫以單一操作核對並取走交易。短期登入碼以網址片段交回前端，前端立即清除網址並以 `POST /auth/exchange-code` 送出 `code` 和原分頁的 `verifier`。登入碼同樣限時 5 分鐘且只能使用一次。
-3. 瀏覽器只在 sessionStorage 保存 15 分鐘的存取憑證與使用者資料，未啟用自動續期。自行另開的分頁可能需要重新登入。每個受保護請求都會核對簽章、用途、簽發者、接收者、期限、工作階段及資料庫中的最新權限。模擬登入僅在 development 可用。
+3. 瀏覽器只在 sessionStorage 保存 15 分鐘的存取憑證與使用者資料，未啟用自動續期。自行另開的分頁可能需要重新登入。每個受保護請求都會核對簽章、用途、簽發者、接收者、期限、工作階段及資料庫中的最新權限。模擬登入僅在 development 且 `ENABLE_MOCK_LOGIN=true` 時可用，該開關只應設定於 `.dev.vars`，部署不會讀取此檔。
 4. `POST /auth/logout` 使用目前的 Bearer 存取憑證撤銷該工作階段。登出先清除本機登入資料，並通知共享該工作階段的其他分頁。網路中斷時會提示無法確認伺服器撤銷。
 5. 需要續期的 API 用戶端可在交換時明確指定 `include_refresh: true`。更新憑證期限為 7 天。呼叫 `POST /auth/refresh` 時傳入 `refresh_token`，每次成功都會輪替整對憑證。請序列化更新請求，重用已輪替的憑證會撤銷該工作階段。
 6. 新表期限使用 Unix 秒數。既有每小時排程會同步執行新版登入資料清理。舊版授權資料不得用於恢復登入。

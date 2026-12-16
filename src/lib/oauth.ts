@@ -2,15 +2,13 @@ import {
   Facebook,
   Google,
   Line,
-  generateState,
   generateCodeVerifier,
   OAuth2RequestError,
   ArcticFetchError,
-  decodeIdToken,
 } from 'arctic';
 
 export type { OAuth2RequestError, ArcticFetchError };
-export { generateState, generateCodeVerifier, decodeIdToken };
+export { generateCodeVerifier };
 
 export interface OAuthProfile {
   id: string;
@@ -93,94 +91,6 @@ export class FacebookOAuthProvider implements OAuthProviderInterface {
     }
   }
 }
-
-// Instagram OAuth Provider (暫時關閉 - 保留程式碼供未來使用)
-/*
-export class InstagramOAuthProvider implements OAuthProviderInterface {
-  name = 'instagram' as const;
-  private clientId: string;
-  private clientSecret: string;
-  private redirectUri: string;
-
-  constructor(config: OAuthConfig) {
-    this.clientId = config.clientId;
-    this.clientSecret = config.clientSecret;
-    this.redirectUri = config.redirectUri;
-  }
-
-  getAuthUrl(state: string, _codeVerifier?: string): string {
-    const params = new URLSearchParams({
-      client_id: this.clientId,
-      redirect_uri: this.redirectUri,
-      scope: 'user_profile',
-      response_type: 'code',
-      state: state,
-    });
-    return `https://api.instagram.com/oauth/authorize?${params}`;
-  }
-
-  async exchangeCodeForToken(code: string, _codeVerifier?: string): Promise<string> {
-    const params = new URLSearchParams({
-      client_id: this.clientId,
-      client_secret: this.clientSecret,
-      grant_type: 'authorization_code',
-      redirect_uri: this.redirectUri,
-      code,
-    });
-
-    const response = await fetch('https://api.instagram.com/oauth/access_token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: params,
-    });
-
-    const data: any = await response.json();
-
-    if (data.error_type) {
-      console.error(
-        '[Instagram OAuth] Token exchange failed:',
-        JSON.stringify({
-          error_type: data.error_type || 'unknown',
-          error_message: data.error_message,
-          timestamp: new Date().toISOString(),
-        })
-      );
-      throw new Error('Instagram 授權失敗，請重新登入');
-    }
-
-    return data.access_token;
-  }
-
-  async getUserProfile(accessToken: string): Promise<OAuthProfile> {
-    const params = new URLSearchParams({
-      fields: 'id,username,profile_picture_url',
-      access_token: accessToken,
-    });
-
-    const response = await fetch(`https://graph.instagram.com/me?${params}`);
-    const data: any = await response.json();
-
-    if (data.error) {
-      console.error(
-        '[Instagram OAuth] Get user profile failed:',
-        JSON.stringify({
-          error_type: data.error_type || 'unknown',
-          error_message: data.error.message,
-          timestamp: new Date().toISOString(),
-        })
-      );
-      throw new Error('無法獲取 Instagram 用戶資訊，請重新登入');
-    }
-
-    return {
-      id: data.id,
-      name: data.username,
-      email: '',
-      avatar_url: data.profile_picture_url,
-    };
-  }
-}
-*/
 
 // Google OAuth Provider (使用 Arctic - 需要 PKCE)
 export class GoogleOAuthProvider implements OAuthProviderInterface {

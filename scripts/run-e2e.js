@@ -66,6 +66,7 @@ async function initialize(dir, origin, suite) {
       ],
       vars: {
         ENVIRONMENT: 'development',
+        ENABLE_MOCK_LOGIN: 'true',
         JWT_SECRET: randomUUID(),
         CORS_ORIGINS: origin,
         FRONTEND_URL: origin,

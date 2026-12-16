@@ -73,13 +73,5 @@ export class JWTManager {
       throw new Error('Invalid or expired refresh token');
     }
   }
-
-  async getTokenPayload(token: string): Promise<JWTPayload | null> {
-    return this.verifyAccessToken(token).catch(() => null);
-  }
-}
-
-export function createJWTManager(secret: string) {
-  return new JWTManager(secret);
 }
 export { lifetimes };

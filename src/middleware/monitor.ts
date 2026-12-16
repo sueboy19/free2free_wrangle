@@ -26,10 +26,11 @@ export const monitor: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => 
 
   const section = admin ? 'admin' : login ? 'auth' : path.startsWith('/farm') ? 'farm' : 'api';
   const route = routePath(c, -1);
-  const action = method + ' ' + (route && route !== '/*' && route !== '*' ? route : section);
+  const limit = (c.error as { limit?: string } | undefined)?.limit;
+  const action = method + ' ' + (route && route !== '/*' && route !== '*' ? route : section) + (limit ? ' ' + limit : '');
   const grouped = kind === 'rate' || kind === 'unavailable' || kind === 'auth_error' || kind === 'denied';
   const now = Date.now();
-  const key = kind + ':' + section;
+  const key = kind + ':' + section + (limit ? ':' + limit : '');
   if (grouped && (last.get(key) ?? 0) > now) return;
   if (grouped) last.set(key, now + 10000);
   try {

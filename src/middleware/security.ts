@@ -15,8 +15,9 @@ export const securityHeaders: MiddlewareHandler<App> = async (c, next) => {
   if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store');
 };
 
-type Binding = 'EDGE_LIMIT' | 'LOGIN_LIMIT' | 'WRITE_LIMIT' | 'ACCOUNT_LIMIT' | 'CREATE_LIMIT';
+type Binding = 'EDGE_LIMIT' | 'LOGIN_LIMIT' | 'WRITE_LIMIT' | 'ACCOUNT_LIMIT' | 'CREATE_LIMIT' | 'READ_LIMIT';
 
+// `limit` names the binding for security notifications and is kept out of the response.
 async function check(env: Env, name: Binding, key: string) {
   const limiter = env[name];
   if (!limiter && env.ENVIRONMENT !== 'production') return;
@@ -28,9 +29,9 @@ async function check(env: Env, name: Binding, key: string) {
   }
   if (allowed === undefined) {
     console.error('Rate limiter unavailable', name);
-    throw new AppError(503, 'LIMIT_UNAVAILABLE', '服務暫時無法使用，請稍後再試');
+    throw Object.assign(new AppError(503, 'LIMIT_UNAVAILABLE', '服務暫時無法使用，請稍後再試'), { limit: name });
   }
-  if (!allowed) throw new AppError(429, 'RATE_LIMITED', '操作太頻繁，請在 60 秒後再試');
+  if (!allowed) throw Object.assign(new AppError(429, 'RATE_LIMITED', '操作太頻繁，請在 60 秒後再試'), { limit: name });
 }
 
 function isWrite(method: string) {
@@ -53,13 +54,15 @@ export const limitRequests: MiddlewareHandler<App> = async (c, next) => {
       await check(c.env, 'LOGIN_LIMIT', step + ':' + ip);
     }
     if (isWrite(method)) await check(c.env, 'WRITE_LIMIT', ip);
+    else await check(c.env, 'READ_LIMIT', 'read:' + ip);
   }
   await next();
 };
 
 export async function limitAccount(c: Context<App>, id: number) {
   const { method, path } = c.req;
-  if (!isWrite(method) || path === '/auth/logout' || path === '/auth/logout-all') return;
+  if (path === '/auth/logout' || path === '/auth/logout-all') return;
+  if (!isWrite(method)) return check(c.env, 'READ_LIMIT', 'read:' + id);
   await check(c.env, 'ACCOUNT_LIMIT', String(id));
   if (method === 'POST' && (path === '/matches' || path === '/admin/import-coffee-promotions')) {
     await check(c.env, 'CREATE_LIMIT', path + ':' + id);

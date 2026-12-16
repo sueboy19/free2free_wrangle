@@ -13,6 +13,8 @@ database_id = "xxxxxxxxxxxxxxxxxxxxxx"
 
 [vars]
 ENVIRONMENT = "development"
+# Local sign-in shortcut; enable only through .dev.vars, which deploys never read.
+ENABLE_MOCK_LOGIN = "false"
 CORS_ORIGINS = "http://localhost:3000,http://localhost:5173"
 BACKEND_API_BASE_URL = "https://localhost:3000"
 FRONTEND_URL = "http://localhost:3000"
@@ -46,6 +48,11 @@ name = "CREATE_LIMIT"
 namespace_id = "26012105"
 simple = { limit = 10, period = 60 }
 
+[[env.production.ratelimits]]
+name = "READ_LIMIT"
+namespace_id = "26012106"
+simple = { limit = 120, period = 60 }
+
 [env.production.triggers]
 # Ten minutes after each hourly inventory check.
 crons = ["10 * * * *"]
@@ -60,3 +67,9 @@ FRONTEND_URL = "https://ooxxooxx.com"
 binding = "DB"
 database_name = "free2free-db"
 database_id = "7e2b5c27-c755-42e5-b349-b035b5df3534"
+
+# Replace the pattern with your API domain. Keep it here so a deploy without
+# --env production can never take the domain over.
+[[env.production.routes]]
+pattern = "ooxxooxx.api"
+custom_domain = true

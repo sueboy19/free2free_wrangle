@@ -12,6 +12,7 @@ const deny = { limit: async () => ({ success: false }) };
 const config = {
   ...env, ENVIRONMENT: 'production', CORS_ORIGINS: origin, JWT_SECRET: 'isolated-tests-only-signing-key-2026',
   EDGE_LIMIT: allow, LOGIN_LIMIT: allow, WRITE_LIMIT: allow, ACCOUNT_LIMIT: allow, CREATE_LIMIT: allow,
+  READ_LIMIT: allow,
 };
 
 function quota(max: number) {
@@ -41,18 +42,42 @@ it('applies API response policy on success, authorization errors, unknown routes
 });
 
 it('rejects excess requests before storage, ignores forwarded identities and exposes a retry time', async () => {
+  await reset();
+  await env.DB.batch(schema.replace(/^--.*$/gm, '').split(';').map(s=>s.trim()).filter(Boolean).map(s=>env.DB.prepare(s)));
+  await installAuth(env.DB);
   const edge = quota(1);
   const cfg = { ...config, EDGE_LIMIT: edge };
   expect((await app.request('/', { headers }, cfg)).status).toBe(200);
   const r = await app.request('/matches?limit=1', { headers: { ...headers, 'X-Forwarded-For': '192.0.2.8' } }, cfg);
   expect(r.status).toBe(429);
-  expect(await r.json()).toMatchObject({ code: 'RATE_LIMITED' });
+  const body = await r.json();
+  expect(body).toMatchObject({ code: 'RATE_LIMITED' });
+  expect(body).not.toHaveProperty('limit');
   expect(r.headers.get('Retry-After')).toBe('60');
   expect(r.headers.get('Access-Control-Expose-Headers')).toContain('Retry-After');
   expect(r.headers.get('Access-Control-Allow-Origin')).toBe(origin);
   expect(r.headers.get('X-Frame-Options')).toBe('DENY');
   expect(edge.limit.mock.calls[0][0].key).not.toContain('192.0.2.1');
+  expect(await env.DB.prepare(`SELECT action FROM security_events WHERE kind='rate' ORDER BY id DESC LIMIT 1`)
+    .first('action')).toContain('EDGE_LIMIT');
   expect((await app.request('/', { headers: { 'CF-Connecting-IP': '192.0.2.2' } }, cfg)).status).toBe(200);
+});
+
+it('caps reads by network and by verified account', async () => {
+  await reset();
+  await env.DB.batch(schema.replace(/^--.*$/gm, '').split(';').map(s=>s.trim()).filter(Boolean).map(s=>env.DB.prepare(s)));
+  await installAuth(env.DB);
+  const read = quota(1);
+  const cfg = { ...config, READ_LIMIT: read };
+  expect((await app.request('/', { headers }, cfg)).status).toBe(200);
+  const r = await app.request('/', { headers }, cfg);
+  expect(r.status).toBe(429);
+  expect(await r.json()).toMatchObject({ code: 'RATE_LIMITED' });
+  expect(read.limit.mock.calls[0][0].key).toMatch(/^free2free:read:[0-9a-f]{64}$/);
+  expect(await env.DB.prepare(`SELECT action FROM security_events WHERE kind='rate' ORDER BY id DESC LIMIT 1`)
+    .first('action')).toContain('READ_LIMIT');
+  expect((await app.request('/', { method: 'POST', headers }, cfg)).status).not.toBe(429);
+  expect(read.limit).toHaveBeenCalledTimes(2);
 });
 
 it('keeps preflight and login stages independent and caps writes before authentication', async () => {
@@ -71,9 +96,21 @@ it('limits writes by verified account and allows revocation with exhausted gener
   await reset();
   await env.DB.batch(schema.replace(/^--.*$/gm, '').split(';').map(s => s.trim()).filter(Boolean).map(s => env.DB.prepare(s)));
   await installAuth(env.DB);
-  const res = await app.request('/auth/mock', { method: 'POST', body: '{}' }, { ...config, ENVIRONMENT: 'development' });
+  const res = await app.request('/auth/mock', { method: 'POST', body: '{}' }, {
+    ...config, ENVIRONMENT: 'development', ENABLE_MOCK_LOGIN: 'true',
+  });
   const { tokens, user } = await res.json() as { tokens: { access: string }, user: { id: number } };
   const init = { method: 'POST', headers: { ...headers, Authorization: 'Bearer ' + tokens.access }, body: '{}' };
+  let accountCalls = 0;
+  const read = { limit: vi.fn(async ({ key }: { key: string }) => ({
+    success: !key.endsWith(':' + user.id) || ++accountCalls === 1,
+  })) };
+  const reads = { ...config, READ_LIMIT: read };
+  expect((await app.request('/auth/me', { headers: init.headers }, reads)).status).toBe(200);
+  expect((await app.request('/auth/me', { headers: init.headers }, reads)).status).toBe(429);
+  const keys = read.limit.mock.calls.map(call => call[0].key);
+  expect(keys[0]).toMatch(/^free2free:read:[0-9a-f]{64}$/);
+  expect(keys[1]).toBe('free2free:read:' + user.id);
   const create = quota(0);
   expect((await app.request('/matches', init, { ...config, CREATE_LIMIT: create })).status).toBe(429);
   expect(create.limit.mock.calls[0][0].key).toBe('free2free:/matches:' + user.id);

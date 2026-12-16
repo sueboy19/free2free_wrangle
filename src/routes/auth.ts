@@ -94,10 +94,14 @@ router.get('/auth/:provider', async c => {
   const browser = crypto.randomUUID();
   const verifier = OAuthProviderFactory.requiresPKCE(provider) ? generateCodeVerifier() : undefined;
   const url = oauth.getAuthUrl(state, verifier);
-  await c.env.DB.prepare(`INSERT INTO login_states
-    (state_hash, provider, browser_hash, client_challenge, provider_verifier, expires_at)
-    VALUES (?,?,?,?,?,unixepoch()+?)`)
-    .bind(await digest(state), provider, await digest(browser), challenge, verifier ?? null, ttl).run();
+  // Expired rows would otherwise wait for the hourly cleanup.
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM login_states WHERE expires_at<=unixepoch()'),
+    c.env.DB.prepare(`INSERT INTO login_states
+      (state_hash, provider, browser_hash, client_challenge, provider_verifier, expires_at)
+      VALUES (?,?,?,?,?,unixepoch()+?)`)
+      .bind(await digest(state), provider, await digest(browser), challenge, verifier ?? null, ttl),
+  ]);
   // Only the top-level API redirect needs a cookie. The SPA exchange uses a separate per-tab proof.
   const cookie = cookieSettings(c.env);
   setCookie(c, cookie.name, browser, cookie.options);
@@ -178,7 +182,9 @@ router.post('/auth/logout-all', authMiddleware, async c => {
 });
 
 router.post('/auth/mock', async c => {
-  if (c.env.ENVIRONMENT !== 'development') throw Errors.forbidden('Mock login is not available in production');
+  if (c.env.ENVIRONMENT !== 'development' || c.env.ENABLE_MOCK_LOGIN !== 'true') {
+    throw Errors.forbidden('Mock login is not available in production');
+  }
   const body = await readJsonBody(c.req);
   const user = await findOrCreate(c.env.DB, 'facebook', {
     id: body.id || 'mock_user_123', name: body.name || 'Mock User', email: body.email || 'mock@example.com',
