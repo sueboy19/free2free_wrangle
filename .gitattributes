@@ -1,0 +1,2 @@
+# Keep working copies identical on every platform; Prettier expects LF.
+* text=auto eol=lf
