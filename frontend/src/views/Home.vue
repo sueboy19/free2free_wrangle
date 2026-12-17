@@ -39,11 +39,29 @@
             </router-link>
           </div>
         </div>
-        <img src="/coffee-friends.webp" width="1752" height="898" alt="" fetchpriority="high" class="hero-art" />
+        <img src="/kv-friends.webp" width="1102" height="1344" alt="" fetchpriority="high" class="hero-art" />
       </section>
 
       <MatchGuide v-if="!authStore.isAuthenticated" />
       <CoffeeOffers class="mt-8 sm:mt-10" />
+
+      <section v-if="!authStore.isAuthenticated" class="poster mt-12" aria-labelledby="poster-heading">
+        <a href="/poster.webp" target="_blank" rel="noopener" class="poster-art">
+          <img src="/poster.webp" width="1080" height="1350" loading="lazy" alt="Free2Free 揪團海報：買一送一揪團，掃碼揪團" />
+        </a>
+        <div class="poster-copy">
+          <h2 id="poster-heading" class="headline">買一送一，<br />揪團喝</h2>
+          <p>超商、超市咖啡優惠，揪人一起喝更划算。</p>
+          <div class="hero-actions">
+            <a href="#coffee-offers" class="btn-primary">
+              <UiIcon name="ticket" class="-rotate-12" />看咖啡優惠
+            </a>
+            <router-link to="/matches" class="btn-secondary">
+              <UiIcon name="users" />瀏覽揪團
+            </router-link>
+          </div>
+        </div>
+      </section>
 
       <section v-if="authStore.isAuthenticated" class="mt-12" aria-labelledby="featured-heading">
         <div class="mb-5 flex flex-wrap items-center justify-between gap-2">
@@ -150,13 +168,31 @@ onMounted(() => {
 }
 
 .hero-art {
-  @apply pointer-events-none mt-2 w-[111%] max-w-none self-end md:absolute md:bottom-0 md:right-0 md:mt-0 md:h-[92%] md:w-[58%];
-  mask-image: linear-gradient(to right, transparent, black 17%);
+  @apply pointer-events-none mt-4 h-[290px] w-[112%] max-w-none self-center object-cover object-[64%_18%] md:absolute md:bottom-[-22%] md:right-0 md:mt-0 md:h-[138%] md:w-auto;
+  mask-image: linear-gradient(to right, transparent, black 12%, black 88%, transparent);
 }
 
 @media (min-width: 768px) {
   .hero { min-height: clamp(320px, 31vw, 388px); }
-  .hero-art { max-height: 29vw; }
+  .hero-art {
+    mask-image: linear-gradient(to right, transparent, black 22%);
+  }
+}
+
+.poster {
+  @apply grid items-center gap-6 rounded-[24px] bg-[#feeed4] p-5 sm:p-8 md:grid-cols-[minmax(0,320px)_1fr] md:gap-10 lg:rounded-[32px] lg:px-12;
+}
+
+.poster-art {
+  @apply block justify-self-center overflow-hidden rounded-2xl shadow-soft transition-transform duration-200 hover:-translate-y-1;
+}
+
+.poster-copy .headline {
+  @apply text-[clamp(2rem,8vw,2.8rem)];
+}
+
+.poster-copy p {
+  @apply mt-3 text-sm font-medium leading-relaxed text-gray-700 sm:text-base lg:mt-4;
 }
 
 @media (max-width: 359px) {

@@ -4,13 +4,22 @@
     <Navigation />
 
     <main class="page-width py-6 sm:py-10">
-      <div class="mb-5 flex items-center justify-between gap-3 sm:mb-7">
+      <section v-if="!authStore.isAuthenticated" class="matches-hero" aria-labelledby="matches-title">
+        <div class="relative z-10 px-4 pt-6 text-center md:px-[5.5%] md:py-9 md:text-left">
+          <h1 id="matches-title" class="text-[clamp(1.6rem,7vw,2.5rem)] font-black leading-tight">揪團列表</h1>
+          <p class="mt-2 text-sm font-medium text-gray-700 sm:text-base">依地區和日期找夥伴</p>
+          <router-link to="/matches/create" class="btn-primary mt-4 rounded-full px-6">
+            <UiIcon name="plus" />發起揪團
+          </router-link>
+        </div>
+        <img src="/banner-matches.webp" width="1600" height="900" alt="" class="matches-hero-art" />
+      </section>
+      <div v-else class="mb-5 flex items-center justify-between gap-3 sm:mb-7">
         <div>
           <h1 class="text-2xl font-black sm:text-3xl">揪團列表</h1>
           <p class="mt-2 text-sm text-gray-600 sm:text-base">依地區和日期找夥伴</p>
         </div>
-        <router-link to="/matches/create" class="btn-primary rounded-full px-4 text-sm sm:px-6 sm:text-base"
-          :class="{ 'md:hidden': !authStore.isAuthenticated }">
+        <router-link to="/matches/create" class="btn-primary rounded-full px-4 text-sm sm:px-6 sm:text-base">
           <UiIcon name="plus" />發起揪團
         </router-link>
       </div>
@@ -268,6 +277,15 @@ onBeforeUnmount(() => pendingRequest?.abort());
 </script>
 
 <style scoped>
+.matches-hero {
+  @apply relative isolate mb-5 flex flex-col overflow-hidden rounded-[24px] bg-[#feeed4] sm:mb-7 md:block md:min-h-[clamp(220px,24vw,280px)] lg:rounded-[32px];
+}
+
+.matches-hero-art {
+  @apply pointer-events-none mt-4 w-full md:absolute md:bottom-0 md:right-0 md:mt-0 md:h-full md:w-auto;
+  mask-image: linear-gradient(to right, transparent, black 18%);
+}
+
 .match-info {
   @apply mt-auto space-y-3 text-sm text-gray-600;
 }

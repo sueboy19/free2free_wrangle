@@ -26,7 +26,7 @@
     </div>
     <div v-else-if="error || !offers.length" :role="error ? 'alert' : 'status'"
       class="card flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-7 sm:py-8 sm:text-left">
-      <CoffeeCup class="w-24" />
+      <img src="/offers-deals.webp" width="1200" height="900" alt="" class="w-40 max-w-[40%] shrink-0 rounded-2xl sm:w-52" />
       <div>
         <p class="text-lg font-bold text-gray-900">{{ error ? '暫時無法載入咖啡優惠' : '目前沒有有效的咖啡優惠。' }}</p>
         <p class="mt-1.5 text-sm text-gray-600">{{ error || '先看看附近有哪些揪團吧！' }}</p>

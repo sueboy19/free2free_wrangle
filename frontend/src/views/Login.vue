@@ -1,6 +1,7 @@
 <template>
   <main class="flex min-h-screen flex-col items-center justify-center px-4 py-8">
-    <div class="w-full max-w-[440px]">
+    <div class="grid w-full max-w-[440px] items-center gap-5 md:max-w-[900px] md:grid-cols-2 md:gap-10">
+      <img src="/login-meetup.webp" width="1200" height="900" alt="" class="h-44 w-full rounded-3xl object-cover md:h-auto" />
       <div class="card-elevated sm:px-10">
         <div class="mb-7 text-center">
           <img src="/coffee.svg" alt="" width="76" height="71" class="mx-auto mb-4" />
