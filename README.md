@@ -495,7 +495,7 @@ IP 取自 Cloudflare 提供的 `CF-Connecting-IP` 並雜湊後使用。預檢由
 
 前端與 API 可使用不同網域。正式環境應設定 HTTPS 的 `FRONTEND_URL`、`BACKEND_API_BASE_URL`、對應的 `CORS_ORIGINS`、簽署密鑰與 Facebook、Google、LINE 的服務設定。每個服務的回呼網址為 API 網域下的 `/auth/:provider/callback`。
 
-1. 登入頁使用 Web Crypto 產生隨機驗證碼，只在目前分頁保存。前端以 SHA-256 摘要作為 `challenge` 前往 `GET /auth/:provider`。後端建立限時 5 分鐘的交易，設定 Secure、HttpOnly、SameSite=Lax 的主機限定 Cookie。Google 和 LINE 另使用服務端 PKCE。
+1. 登入頁使用 Web Crypto 產生隨機驗證碼，只在目前分頁保存，並在 localStorage 留下 5 分鐘內有效的備份，供內建瀏覽器或切換 App 後遺失 sessionStorage 時使用。前端以 SHA-256 摘要作為 `challenge` 前往 `GET /auth/:provider`。後端建立限時 5 分鐘的交易，設定 Secure、HttpOnly、SameSite=Lax 的主機限定 Cookie。Google 和 LINE 另使用服務端 PKCE。
 2. 服務回呼需符合登入服務、原瀏覽器 Cookie、隨機狀態和期限。資料庫以單一操作核對並取走交易。短期登入碼以網址片段交回前端，前端立即清除網址並以 `POST /auth/exchange-code` 送出 `code` 和原分頁的 `verifier`。登入碼同樣限時 5 分鐘且只能使用一次。
 3. 瀏覽器只在 sessionStorage 保存 15 分鐘的存取憑證與使用者資料，未啟用自動續期。自行另開的分頁可能需要重新登入。每個受保護請求都會核對簽章、用途、簽發者、接收者、期限、工作階段及資料庫中的最新權限。模擬登入僅在 development 且 `ENABLE_MOCK_LOGIN=true` 時可用，該開關只應設定於 `.dev.vars`，部署不會讀取此檔。
 4. `POST /auth/logout` 使用目前的 Bearer 存取憑證撤銷該工作階段。登出先清除本機登入資料，並通知共享該工作階段的其他分頁。網路中斷時會提示無法確認伺服器撤銷。

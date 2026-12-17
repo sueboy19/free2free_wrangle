@@ -22,7 +22,7 @@ import { useToast } from 'vue-toastification';
 import { useRouter } from 'vue-router';
 import { apiClient } from '@/services/api';
 import { LOGIN_REDIRECT_KEY, loginRedirect } from '@/lib/loginRedirect';
-import { VERIFIER } from '@/lib/loginSession';
+import { takeVerifier } from '@/lib/loginSession';
 import type { User } from '@/stores/auth';
 
 const authStore = useAuthStore();
@@ -52,8 +52,7 @@ onMounted(async () => {
   try {
     const params = new URLSearchParams(window.location.hash.slice(1));
     history.replaceState(history.state, '', window.location.pathname);
-    const verifier = sessionStorage.getItem(VERIFIER);
-    sessionStorage.removeItem(VERIFIER);
+    const verifier = takeVerifier();
     const code = params.get('code');
     const oauthError = params.get('error');
 
